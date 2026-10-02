@@ -46,6 +46,11 @@ application, not a port.
 
 ### Terminal
 
+<p>
+  <img src="docs/assets/screens/terminal.webp" alt="A shell on web-01 following an access log" width="32%" />
+  <img src="docs/assets/screens/switcher.webp" alt="Switching between shells" width="32%" />
+</p>
+
 - Full VT emulation through libghostty: parsing, scrollback, selection, wide
   glyphs, ligatures and Metal rendering. Full-screen applications such as
   `vi`, `htop` and `tmux` behave as they do in a desktop terminal.
@@ -65,6 +70,14 @@ application, not a port.
   bracketed paste receive keystrokes as keystrokes.
 
 ### Home
+
+<p>
+  <img src="docs/assets/screens/home.webp" alt="Home: a Mac, two live shells, activity and heartbeat" width="19%" />
+  <img src="docs/assets/screens/activity.webp" alt="Activity" width="19%" />
+  <img src="docs/assets/screens/heartbeat.webp" alt="Heartbeat" width="19%" />
+  <img src="docs/assets/screens/world.webp" alt="World" width="19%" />
+  <img src="docs/assets/screens/fleet.webp" alt="Fleet" width="19%" />
+</p>
 
 The wordmark sits large at the top left, on the ground, with the plus for
 a new shell in the bar's glass circle at the right. The shell deck comes
@@ -117,6 +130,10 @@ places: a host's files, a Mac's panes and Debian each have a row.
 
 ### Hosts
 
+<p>
+  <img src="docs/assets/screens/machines.webp" alt="Machines: this iPhone's Linux, a Mac and a server" width="32%" />
+</p>
+
 - **ssh_config import.** Parses `~/.ssh/config`, follows `Include` directives
   and applies ssh-style glob patterns. `Match` blocks are skipped, not
   partially applied.
@@ -145,6 +162,10 @@ places: a host's files, a Mac's panes and Debian each have a row.
 - **Quick Connect** for one-off `user@host` connections that are not saved.
 
 ### Host overview
+
+<p>
+  <img src="docs/assets/screens/overview.webp" alt="Host Overview of web-01, sampled live" width="32%" />
+</p>
 
 A briefing on one host: the mark of what it runs, monochrome and plain,
 with the health gem on its corner and the name beside it and what it runs beneath, the
@@ -226,6 +247,12 @@ Return are sent as two separate `send-keys` invocations, because a trailing
 newline is treated as pasted input and not as a submission.
 
 ### Conterm on a Mac
+
+<p>
+  <img src="docs/assets/screens/pairing.webp" alt="Pairing with a Mac on the local network" width="32%" />
+  <img src="docs/assets/screens/mac.webp" alt="A Mac's sessions, one Claude waiting" width="32%" />
+  <img src="docs/assets/screens/mac-pane.webp" alt="A Mac pane mirrored on the phone" width="32%" />
+</p>
 
 The Mac you left, from the phone. Every paired Mac has a card on the home
 and a *Panes* pill on its row in Machines; both open the same screen. The
@@ -395,6 +422,10 @@ tablet layouts share one definition. Content is width-limited on large
 displays; the terminal is exempt, since width there is columns.
 
 ### Settings
+
+<p>
+  <img src="docs/assets/screens/settings.webp" alt="Settings" width="32%" />
+</p>
 
 The ground colour and whether it smokes, glass panels (every panel as
 monochrome glass, whatever colour it would wear), terminal width in
