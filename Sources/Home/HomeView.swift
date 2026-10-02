@@ -415,6 +415,10 @@ struct HomeView: View {
     /// without a finger on the simulator.
     private func runTour() async {
         guard ProcessInfo.processInfo.environment["CONTERM_TOUR"] != nil, let tour else { return }
+        // CONTERM_TOUR_PACE stretches every dwell — 2 is twice as long — for
+        // slow machines and for screenshots timed off these log lines.
+        let pace = Double(ProcessInfo.processInfo.environment["CONTERM_TOUR_PACE"] ?? "") ?? 1
+        func dwell(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds * pace)) }
         let log = Logger(subsystem: "dev.conterm.ios", category: "tour")
         log.notice("tour: home appeared")
         if !store.hosts.contains(where: { $0.id == tour.host.id }) {
@@ -422,70 +426,81 @@ struct HomeView: View {
             store.noteConnected(tour.host)
         }
         router.injectedProbe = (tour.host, tour.probe)
-        try? await Task.sleep(for: .seconds(4))
+        await dwell(4)
         log.notice("tour: push overview")
         router.showOverview(tour.host, from: HomeRouter.zoomID(tour.host))
-        try? await Task.sleep(for: .seconds(9))
+        await dwell(9)
         log.notice("tour: pop overview")
         router.overview = nil
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: push shell")
         let live = SessionStore.shared.newSession(for: tour.host, app: app,
                                                    credentials: tour.credentials)
         router.zoomSource = HomeRouter.zoomID(tour.host)
         router.session = live
-        try? await Task.sleep(for: .seconds(6))
+        await dwell(6)
         // A second shell on the same host, opened behind the first, so the
         // switcher has somewhere to go; then the switch itself.
         let second = SessionStore.shared.newSession(for: tour.host, app: app,
                                                      credentials: tour.credentials)
-        try? await Task.sleep(for: .seconds(2))
+        await dwell(2)
         log.notice("tour: switcher")
         router.switcherRequest += 1
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: switch")
         router.switchTo(second)
-        try? await Task.sleep(for: .seconds(4))
+        await dwell(4)
         log.notice("tour: pop shell")
         router.session = nil
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: scroll")
         router.scrollRequest += 1
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         router.scrollRequest += 1
-        try? await Task.sleep(for: .seconds(2))
+        await dwell(2)
         log.notice("tour: activity detail")
         router.expand(.activity)
-        try? await Task.sleep(for: .seconds(5))
+        await dwell(5)
         log.notice("tour: pop detail")
         router.detail = nil
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
+        // The rest of the cards open the same way.
+        for detail in [HomeDetail.heartbeat, .world, .fleet] {
+            log.notice("tour: \(detail.rawValue, privacy: .public) detail")
+            router.expand(detail)
+            await dwell(5)
+            router.detail = nil
+            await dwell(3)
+        }
         log.notice("tour: files")
         FileTransports.inject(FakeFileTransport.sample(), for: tour.host)
         router.showFiles(tour.host)
-        try? await Task.sleep(for: .seconds(8))
+        await dwell(8)
         log.notice("tour: pop files")
         router.files = nil
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: machines tab")
         withAnimation(Theme.Spring.snappy) { tab = .machines }
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: settings tab")
         withAnimation(Theme.Spring.snappy) { tab = .settings }
-        try? await Task.sleep(for: .seconds(3))
+        await dwell(3)
         log.notice("tour: search")
         withAnimation(Theme.Spring.snappy) { tab = .search }
-        try? await Task.sleep(for: .seconds(2))
+        await dwell(2)
         query = "we"
-        try? await Task.sleep(for: .seconds(4))
+        await dwell(4)
         closeSearch()
-        try? await Task.sleep(for: .seconds(2))
+        await dwell(2)
+        withAnimation(Theme.Spring.snappy) { tab = .home }
+        log.notice("tour: home")
+        await dwell(4)
         log.notice("tour: ground indigo")
         withAnimation(Theme.Spring.morph) { Preferences.shared.ground = GroundPalette.indigo.id }
-        try? await Task.sleep(for: .seconds(4))
+        await dwell(4)
         log.notice("tour: ground crimson")
         withAnimation(Theme.Spring.morph) { Preferences.shared.ground = GroundPalette.crimson.id }
-        try? await Task.sleep(for: .seconds(2))
+        await dwell(2)
         log.notice("tour: done")
     }
 }
