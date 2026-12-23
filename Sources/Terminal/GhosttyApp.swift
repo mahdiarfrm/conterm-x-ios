@@ -141,14 +141,7 @@ extension Ghostty {
 
         deinit { ghostty_config_free(handle) }
 
-        /// Plain black, or white with colours dark enough to read on it.
-        static func colors(dark: Bool) -> [String] {
-            if dark { return ["background = 0b0b0d", "foreground = ececf0", "cursor-color = b48cff"] }
-            let palette = ["1c1c1e", "c4302b", "23803c", "8a6100", "1f5fbf", "8a3ab0", "0f7a80", "6e6e73",
-                           "8e8e93", "d9433d", "2f9a4b", "a67500", "2f74dd", "a04fc8", "158f96", "3a3a3c"]
-            return ["background = ffffff", "foreground = 1c1c1e", "cursor-color = 7a3ff2"]
-                + palette.enumerated().map { "palette = \($0)=#\($1)" }
-        }
+        static func colors(dark: Bool) -> [String] { (dark ? Palette.dark : .light).settings }
 
         /// Defaults for a terminal that only ever talks to a remote host.
         private static let defaults: [String] = [

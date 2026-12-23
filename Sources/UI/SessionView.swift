@@ -16,6 +16,7 @@ struct SessionView: View {
     @State private var closing: String?
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(ref: SessionRef, machine: MachineModel, app: Ghostty.App, fleet: Fleet, selected: Binding<SessionRef?>) {
         self.ref = ref; self.machine = machine; self.fleet = fleet
@@ -52,7 +53,15 @@ struct SessionView: View {
                 Button("Close Terminal", role: .destructive) { problems.run { try await machine.close(pane: p) } }
             } message: { _ in Text("What runs in it will stop.") }
             .shows(problems)
+            .focusedSceneValue(\.session, .init(
+                tab: { problems.run { try await model.newTab() } },
+                right: { problems.run { try await model.split(.horizontal) } },
+                down: { problems.run { try await model.split(.vertical) } },
+                close: { closing = model.pane },
+                step: { by in withAnimation(still ? nil : .snappy) { model.step(by) } }))
+            .sensoryFeedback(.error, trigger: lost) { _, now in now }
     }
+    private var lost: Bool { if let p = model.pane, case .lost = model.model(p).state { true } else { false } }
 
     @ViewBuilder private var content: some View {
         if let pane = model.pane, let tab = model.tab {
@@ -148,7 +157,7 @@ struct SessionView: View {
         for id in s {
             let m = model.model(id)
             m.view.onSwipe = { by in
-                if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(.snappy) { model.step(by) } }
+                if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(still ? nil : .snappy) { model.step(by) } }
             }
             m.view.onFocus = { if model.pane != id { model.pane = id } }
         }

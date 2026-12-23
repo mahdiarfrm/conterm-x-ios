@@ -4,6 +4,12 @@ import SwiftUI
 struct ContermXApp: App {
     @State private var terminal = Self.makeTerminal()
 
+    init() {
+        #if DEBUG
+        Staging.look()
+        #endif
+    }
+
     private static func makeTerminal() -> Ghostty.App? {
         guard let c = Ghostty.Config(settings: Ghostty.Config.colors(dark: true)) else { return nil }
         return Ghostty.App(config: c)
@@ -16,9 +22,8 @@ struct ContermXApp: App {
                 else { ContentUnavailableView("The Terminal Can't Start", systemImage: "terminal", description: Text("This device doesn't support it.")) }
             }
             .tint(.primary)
-            #if DEBUG
-            .modifier(Staged())
-            #endif
+            .modifier(Looked())
         }
+        .commands { AppCommands() }
     }
 }

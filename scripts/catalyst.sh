@@ -41,5 +41,8 @@ app)
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
 </dict></plist>
 P
+    mkdir -p $A/Resources
+    xcrun actool Resources/Assets.xcassets --compile $A/Resources --platform macosx --ui-framework-family uikit --minimum-deployment-target 26.0 \
+        --app-icon AppIcon --output-partial-info-plist $OUT/icon.plist > /dev/null
     codesign -fs - $OUT/ContermX.app 2> /dev/null ;;
 esac

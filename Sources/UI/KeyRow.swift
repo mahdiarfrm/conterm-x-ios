@@ -5,6 +5,8 @@ struct KeyRow: View {
     let pane: PaneModel
     @State private var sticky = GHOSTTY_MODS_NONE
     @State private var typing = false
+    @Environment(\.horizontalSizeClass) private var width
+    private var small: Bool { width == .compact }
 
     private struct Key: Identifiable {
         var label: String
@@ -13,10 +15,10 @@ struct KeyRow: View {
         var id: String { label }
     }
     private static let keys: [Key] = [
-        .init(label: "esc", usage: .keyboardEscape), .init(label: "tab", usage: .keyboardTab),
+        .init(label: "ctrl"), .init(label: "esc", usage: .keyboardEscape), .init(label: "tab", usage: .keyboardTab),
         .init(label: "left", symbol: "arrow.left", usage: .keyboardLeftArrow), .init(label: "down", symbol: "arrow.down", usage: .keyboardDownArrow),
         .init(label: "up", symbol: "arrow.up", usage: .keyboardUpArrow), .init(label: "right", symbol: "arrow.right", usage: .keyboardRightArrow),
-        .init(label: "return", symbol: "return", usage: .keyboardReturnOrEnter),
+        .init(label: "alt"), .init(label: "return", symbol: "return", usage: .keyboardReturnOrEnter),
         .init(label: "/"), .init(label: "-"), .init(label: "|"), .init(label: "~"),
     ]
 
@@ -25,12 +27,12 @@ struct KeyRow: View {
             HStack(spacing: 8) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        modifier("ctrl", GHOSTTY_MODS_CTRL)
-                        modifier("alt", GHOSTTY_MODS_ALT)
                         ForEach(Self.keys) { k in
-                            Button { if let u = k.usage { pane.press(u) } else { pane.type(k.label) } } label: { face(k.label, k.symbol) }
+                            if k.label == "ctrl" { modifier("ctrl", GHOSTTY_MODS_CTRL) }
+                            else if k.label == "alt" { modifier("alt", GHOSTTY_MODS_ALT) }
+                            else { Button { if let u = k.usage { pane.press(u) } else { pane.type(k.label) } } label: { face(k.label, k.symbol) }
                                 .accessibilityLabel(k.label)
-                                .buttonRepeatBehavior(k.symbol?.hasPrefix("arrow") == true ? .enabled : .disabled)
+                                .buttonRepeatBehavior(k.symbol?.hasPrefix("arrow") == true ? .enabled : .disabled) }
                         }
                     }
                     .padding(.horizontal, 6)
@@ -70,7 +72,8 @@ struct KeyRow: View {
     private func face(_ label: String, _ symbol: String?) -> some View {
         Group { if let symbol { Image(systemName: symbol) } else { Text(label) } }
             .font(.callout.weight(.medium))
-            .frame(minWidth: 44, minHeight: 44)
+            // Narrow enough for all four arrows on the smallest phone.
+            .frame(minWidth: small ? 38 : 44, minHeight: 44)
             .contentShape(.rect)
     }
 }

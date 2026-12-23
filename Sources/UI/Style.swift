@@ -3,9 +3,7 @@ import UIKit
 
 extension UIColor {
     /// Behind a terminal. Ghostty's own background is set to the same.
-    static let terminal = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 11 / 255, green: 11 / 255, blue: 13 / 255, alpha: 1) : .white }
-    /// X's own, for the caret and nothing else that is always there.
-    static let violet = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.706, green: 0.549, blue: 1, alpha: 1) : UIColor(red: 0.478, green: 0.247, blue: 0.949, alpha: 1) }
+    static let terminal = UIColor { Palette.color(($0.userInterfaceStyle == .dark ? Palette.dark : .light).background) }
 }
 
 /// How many columns a terminal gets on the narrow side.
@@ -54,6 +52,7 @@ final class Problems {
 }
 extension View {
     func shows(_ p: Problems) -> some View {
-        alert("That didn't work", isPresented: Binding(get: { p.text != nil }, set: { if !$0 { p.text = nil } })) {} message: { Text(p.text ?? "") }
+        sensoryFeedback(.error, trigger: p.text) { _, now in now != nil }
+        .alert("That didn't work", isPresented: Binding(get: { p.text != nil }, set: { if !$0 { p.text = nil } })) {} message: { Text(p.text ?? "") }
     }
 }

@@ -7,11 +7,27 @@ import SwiftUI
 /// a session on it, CX_STAGE_LOOK=dark or light. Run as a Mac app, which has
 /// no phone: CX_STAGE_PHONE=1 makes the window one. CX_STAGE_TYPE is typed
 /// into the pane, with "\\n" for return, and CX_STAGE_SHEET=add, machines or
-/// settings opens that sheet.
+/// settings opens that sheet. CX_STAGE_SIGNIN=1 signs in to the built-in
+/// Tailscale without opening its page; "closed" closes the page as well.
 @MainActor
 enum Staging {
     static var sheet: HomeView.Sheet? {
         switch ProcessInfo.processInfo.environment["CX_STAGE_SHEET"] { case "add": .add; case "machines": .machines; case "settings": .settings; default: nil }
+    }
+    /// CX_STAGE_WELCOME=1 to 4 opens the welcome at that page. In any other
+    /// staged run it stays away.
+    static var welcome: ((Fleet) async -> Welcome?)? {
+        let env = ProcessInfo.processInfo.environment
+        guard env.keys.contains(where: { $0.hasPrefix("CX_STAGE_") }) else { return nil }
+        return { fleet in
+            guard let p = env["CX_STAGE_WELCOME"].flatMap(Int.init).flatMap({ Welcome.Page(rawValue: $0 - 1) }) else { return nil }
+            let w = Welcome(fleet: fleet, tailnet: .shared)
+            w.go(p)
+            return w
+        }
+    }
+    static func look() {
+        if let l = ProcessInfo.processInfo.environment["CX_STAGE_LOOK"] { UserDefaults.standard.register(defaults: [Look.key: l]) }
     }
     private static var typed = false
     static func live(_ pane: PaneModel) {
@@ -31,6 +47,10 @@ enum Staging {
             scene.sizeRestrictions?.maximumSize = size
             if phone { scene.windows.first?.traitOverrides.horizontalSizeClass = .compact }
         }
+        if let how = env["CX_STAGE_SIGNIN"] {
+            Tailnet.shared.showPage = { _, closed in if how == "closed" { closed() } }
+            Tailnet.shared.signIn()
+        }
         guard let m = env["CX_STAGE_MACHINE"] else { return }
         if fleet.machines.isEmpty {
             for part in m.split(separator: ",") {
@@ -44,14 +64,6 @@ enum Staging {
             if let i = fleet.items().first(where: { $0.session.name == want }) { return open(i.ref) }
             try? await Task.sleep(for: .milliseconds(50))
         }
-    }
-}
-
-struct Staged: ViewModifier {
-    private let env = ProcessInfo.processInfo.environment
-    func body(content: Content) -> some View {
-        let look: ColorScheme? = switch env["CX_STAGE_LOOK"] { case "dark": .dark; case "light": .light; default: nil }
-        content.preferredColorScheme(look)
     }
 }
 #endif

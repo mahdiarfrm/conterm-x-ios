@@ -3,48 +3,57 @@ import UniformTypeIdentifiers
 
 struct MachinesView: View {
     let fleet: Fleet
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            MachineList(fleet: fleet)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
+        }
+    }
+}
+
+struct MachineList: View {
+    let fleet: Fleet
     @State private var editing: Machine?
     @State private var adding = false
     @State private var removing: MachineModel?
     @State private var tailnet = Tailnet.shared
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(fleet.machines) { m in
-                    Button { editing = m.machine } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(m.machine.name)
-                                Text(m.machine.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Text(state(m)).font(.subheadline).foregroundStyle(.secondary)
+        List {
+            ForEach(fleet.machines) { m in
+                Button { editing = m.machine } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.machine.name)
+                            Text(m.machine.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        Spacer(minLength: 8)
+                        Text(state(m)).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    .tint(.primary)
-                    .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
                 }
-                OfferedMachines(fleet: fleet)
-                if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
+                .tint(.primary)
+                .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
+                .contextMenu {
+                    Button("Edit", systemImage: "pencil") { editing = m.machine }
+                    Button("Remove", systemImage: "trash", role: .destructive) { removing = m }
+                }
             }
-            .overlay { if fleet.machines.isEmpty, tailnet.phase == .off { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
-            .task(id: fleet.asked) { await fleet.look() }
-            .navigationTitle("Machines")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Add", systemImage: "plus") { adding = true } }
-                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } }
-            }
-            .sheet(item: $editing) { MachineEditor(machine: $0, fleet: fleet) }
-            .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet) }
-            .confirmationDialog("Remove this machine?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                                titleVisibility: .visible, presenting: removing) { m in
-                Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
-            } message: { _ in Text("Its sessions keep running there.") }
+            OfferedMachines(fleet: fleet)
+            if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
         }
+        .overlay { if fleet.machines.isEmpty, tailnet.phase == .off { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
+        .task(id: fleet.asked) { await fleet.look() }
+        .navigationTitle("Machines")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Add", systemImage: "plus") { adding = true } } }
+        .sheet(item: $editing) { MachineEditor(machine: $0, fleet: fleet) }
+        .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet) }
+        .confirmationDialog("Remove this machine?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { m in
+            Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
+        } message: { _ in Text("Its sessions keep running there.") }
     }
     private func state(_ m: MachineModel) -> String {
         switch m.state { case .ready: "Connected"; case .connecting: "Connecting"; case .lost: "No answer" }
@@ -68,10 +77,10 @@ struct OfferedMachines: View {
                         Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(.secondary)
                         Button("Look Again") { Task { await fleet.look() } }
                     }
-                } header: { Text("On Your Tailnet") } footer: { Text(Self.how) }
+                } header: { TailscaleTitle("On Your Tailnet") } footer: { Text(Self.how) }
             }
         } else {
-            Section("On Your Tailnet") {
+            Section {
                 ForEach(fleet.offered, id: \.name) { m in
                     Button { withAnimation { fleet.add(m) }; added() } label: {
                         HStack(spacing: 12) {
@@ -84,7 +93,7 @@ struct OfferedMachines: View {
                     .tint(.primary)
                     .accessibilityLabel("Add \(m.name)")
                 }
-            }
+            } header: { TailscaleTitle("On Your Tailnet") }
         }
     }
 }
@@ -92,6 +101,9 @@ struct OfferedMachines: View {
 struct MachineEditor: View {
     let machine: Machine?
     let fleet: Fleet
+    /// Opens on SSH, for who said so already.
+    var ssh = false
+    var saved: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var way = 0
     @State private var name = ""
@@ -118,7 +130,7 @@ struct MachineEditor: View {
                 }
                 if way == 0, machine == nil || tailnet.phase == .expired { TailscaleSignIn(tailnet: tailnet) }
                 if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
-                if way == 0 { tailscale } else { ssh }
+                if way == 0 { tailscale } else { overSSH }
                 if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") } }
                 if let problem {
                     Section {
@@ -155,7 +167,7 @@ struct MachineEditor: View {
         }
     }
 
-    @ViewBuilder private var ssh: some View {
+    @ViewBuilder private var overSSH: some View {
         Section {
             TextField("Host", text: $login.hostname).plainTyping().keyboardType(.URL).focused($focus, equals: .host)
             TextField("User", text: $login.username).plainTyping()
@@ -207,7 +219,7 @@ struct MachineEditor: View {
     }
 
     private func fill() {
-        guard let machine else { return }
+        guard let machine else { way = ssh ? 1 : 0; return }
         name = machine.name
         switch machine.way {
         case .tailscale(let n, let p): way = 0; typed = p == TCPLink.port ? n : "\(n):\(p)"
@@ -239,6 +251,7 @@ struct MachineEditor: View {
         guard let m = made else { return }
         storeSecret()
         fleet.save(m)
+        saved()
         dismiss()
     }
 
@@ -286,16 +299,24 @@ extension View { func hostKeyQuestion() -> some View { modifier(HostKeyQuestion(
 struct SettingsView: View {
     @State private var tailnet = Tailnet.shared
     @AppStorage(TextSize.key) private var size = 0
+    @AppStorage(Look.key) private var look = Look.dark
     @Environment(\.dismiss) private var dismiss
     @State private var keys = KeyLibrary.shared
+    @State private var welcoming = false
 
     var body: some View {
         NavigationStack {
             Form {
                 TailscaleSettings(tailnet: tailnet)
                 Section {
+                    NavigationLink { MachineList(fleet: .shared) } label: { LabeledContent("Machines", value: "\(Fleet.shared.machines.count)") }
+                }
+                Section("Look") {
+                    Picker("Appearance", selection: $look) { ForEach(Look.allCases) { Text($0.title).tag($0) } }
+                }
+                Section {
+                    TerminalSample(step: size)
                     Stepper("Text Size", value: $size, in: TextSize.range)
-                    Text("~/project $ make").font(.system(size: 12 * pow(1.087, Double(size)), design: .monospaced)).foregroundStyle(.secondary)
                 } footer: { Text("For sessions you open from now on.") }
                 if !keys.keys.isEmpty {
                     Section("SSH Keys") {
@@ -304,9 +325,12 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Button("Show the Welcome Again") { welcoming = true }
+                    NavigationLink("Licences") { NoticesView() }
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL. Tailscale’s own library, under its BSD licence; this app isn’t made by Tailscale.") }
             }
+            .fullScreenCover(isPresented: $welcoming) { WelcomeView(.init(fleet: .shared, tailnet: tailnet)) }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }

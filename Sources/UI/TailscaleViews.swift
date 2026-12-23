@@ -41,6 +41,8 @@ final class LoginPage: NSObject, ASWebAuthenticationPresentationContextProviding
 /// Everything between "not signed in" and "signed in", as rows of a list.
 struct TailscaleSignIn: View {
     let tailnet: Tailnet
+    var titled = false
+    @ViewBuilder private var title: some View { if titled { TailscaleTitle() } }
 
     var body: some View {
         switch tailnet.phase {
@@ -48,9 +50,15 @@ struct TailscaleSignIn: View {
         case .off, .expired:
             Section {
                 if tailnet.phase == .expired { TailscaleRow(symbol: "person.crop.circle.badge.exclamationmark", tint: .orange, title: "Your sign-in has ended", detail: "Tailscale asks for it again from time to time.") }
-                Button(tailnet.phase == .expired ? "Sign In Again" : "Sign in with Tailscale") { tailnet.signIn() }
+                if tailnet.phase == .expired { Button("Sign In Again") { tailnet.signIn() }.disabled(tailnet.offline) }
+                else {
+                    // The main way, so it looks like it among the rows.
+                    Button { tailnet.signIn() } label: { SignInLabel() }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(.primary)
                     .disabled(tailnet.offline)
-            } footer: {
+                    .listRowBackground(Color.clear).listRowInsets(.init())
+                }
+            } header: { title } footer: {
                 if tailnet.offline { Text("This device is offline.") }
                 else if let p = tailnet.problem ?? (tailnet.status.error.isEmpty ? nil : tailnet.status.error) { Text(p) }
                 else if tailnet.phase == .off { Text("Finds your computers by itself. It doesn't need the Tailscale app or a VPN.") }
@@ -59,19 +67,19 @@ struct TailscaleSignIn: View {
             Section {
                 waiting(tailnet.signingIn ? "Opening Tailscale" : "Connecting to Tailscale")
                 if tailnet.signingIn { cancel }
-            } footer: { if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
+            } header: { title } footer: { if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
         case .waiting:
             Section {
                 if tailnet.pageClosed { TailscaleRow(symbol: "person.crop.circle", tint: .secondary, title: "Not signed in yet", detail: "The page was closed before it was done.") }
                 else { waiting("Waiting for you to sign in") }
                 Button("Open the Page Again") { tailnet.showAgain() }
                 cancel
-            } footer: { if let p = tailnet.problem { Text(p) } else if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
+            } header: { title } footer: { if let p = tailnet.problem { Text(p) } else if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
         case .approval:
             Section {
                 TailscaleRow(symbol: "hourglass", tint: .secondary, title: "Waiting for approval", detail: "Someone who manages your tailnet has to let this device in. It connects by itself then.")
                 SignOutButton(tailnet: tailnet)
-            }
+            } header: { title }
         }
     }
 
@@ -115,13 +123,13 @@ struct TailscaleSettings: View {
     let tailnet: Tailnet
     var body: some View {
         if tailnet.phase == .running {
-            Section("Tailscale") {
+            Section {
                 if let me = tailnet.status.me {
                     LabeledContent("Account", value: me.login)
                     LabeledContent("This Device", value: me.shown)
                 }
                 SignOutButton(tailnet: tailnet)
-            }
-        } else { TailscaleSignIn(tailnet: tailnet) }
+            } header: { TailscaleTitle() }
+        } else { TailscaleSignIn(tailnet: tailnet, titled: true) }
     }
 }

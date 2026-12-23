@@ -142,6 +142,28 @@ final class MachineModel: Identifiable {
         r.label = name.isEmpty ? nil : name
         try await ask(r)
     }
+    /// The end of what is on a terminal. The server sends its whole history,
+    /// so this is for one terminal somebody asked to see, not for a list.
+    func screen(_ pane: String, last: Int) async throws -> String {
+        let c = try await machine.open()
+        defer { c.close() }
+        return Self.end(of: try await c.ask(.init(op: .read, id: pane)).text ?? "", last)
+    }
+    nonisolated static func end(of text: String, _ last: Int) -> String {
+        let lines = text.suffix(last * 400).split(separator: "\n", omittingEmptySubsequences: false).map { $0.replacing(/\s+$/, with: "") }
+        guard let e = lines.lastIndex(where: { !$0.isEmpty }) else { return "" }
+        return lines[...e].suffix(last).joined(separator: "\n")
+    }
+    /// The text and then return, apart: together an agent takes them for
+    /// something pasted.
+    func answer(_ text: String, in pane: String) async throws {
+        var r = Cx.Request(op: .send, id: pane)
+        if !text.isEmpty { r.text = text; try await ask(r); try await Task.sleep(for: .milliseconds(80)) }
+        r.text = "\r"
+        try await ask(r)
+    }
+    /// The terminal in it whose agent wants an answer.
+    func waiting(in s: Cx.SessionInfo) -> String? { s.panes.first { panes[$0]?.agent?.phase == .attention } }
     func end(_ session: String) async throws { try await ask(.init(op: .end, id: session)) }
     func close(pane: String) async throws { try await ask(.init(op: .kill, id: pane)) }
 
