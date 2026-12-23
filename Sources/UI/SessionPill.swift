@@ -15,7 +15,7 @@ struct SessionPill: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     struct Actions {
-        let overview, message, tab, right, down, photos, files, close, rename: () -> Void
+        let overview, message, tab, right, down, photos, files, browse, close, rename: () -> Void
     }
 
     var body: some View {
@@ -129,13 +129,14 @@ struct SessionPill: View {
             .frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
             wide("All Terminals", "square.grid.2x2", actions.overview)
             wide("Write a Message", "square.and.pencil", actions.message).disabled(model.pane == nil)
+            wide("Browse Files", "folder", actions.browse)
             Divider().padding(.horizontal, 20).padding(.bottom, 10)
             LazyVGrid(columns: Array(repeating: .init(.flexible(), spacing: 0), count: 3), spacing: 4) {
                 action("New Tab", "plus", actions.tab)
                 action("Split Right", "rectangle.split.2x1", actions.right)
                 action("Split Down", "rectangle.split.1x2", actions.down)
-                action("Photos", "photo", actions.photos).disabled(uploading != nil)
-                action("Files", "doc", actions.files).disabled(uploading != nil)
+                action("Send Photo", "photo", actions.photos).disabled(uploading != nil)
+                action("Send File", "doc", actions.files).disabled(uploading != nil)
                 action("Rename", "pencil", actions.rename)
             }
             .padding(.horizontal, 8)

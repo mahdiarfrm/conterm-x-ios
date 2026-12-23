@@ -33,6 +33,9 @@ iPadOS 26 or later.
   it to the terminal in one piece.
 - **Photos and files.** They are copied to `~/.cache/conterm-x/uploads` on the
   machine, and their paths are typed for you.
+- **Browse files.** From a terminal's title, or by holding a session, look through
+  the folders of its machine. A tap downloads a file and shows it, to be saved to
+  Photos or Files; hold one to type its path in the terminal or to copy it.
 - **Files for you.** Ask an agent to send you a file, or run `cx open report.pdf`:
   the device you typed on last offers it. It is downloaded when you tap, shown,
   and can be saved to Photos or Files. The app has to be open. Web addresses open

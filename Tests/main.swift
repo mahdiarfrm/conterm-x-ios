@@ -52,6 +52,7 @@ func names() {
     check(Fleet.grouped(m.sessions.map { .init(machine: m.id, session: $0) }).first?.0 == .waiting, "\(way): who waits is first")
 
     check(try await m.screen(pane, last: 5).split(separator: "\n", omittingEmptySubsequences: false).count <= 5, "\(way): reads the end of a screen")
+    try await browsing(m, way)
     // A program there offers a file, by its name quotes and all.
     let there = FileManager.default.temporaryDirectory.appendingPathComponent("it's \(way) $HOME.bin"), content = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
     try content.write(to: there)
@@ -126,6 +127,29 @@ func names() {
     try await m.end(id)
     await until("\(way): ended") { !m.sessions.contains { $0.id == id } }
     m.stop()
+}
+
+@MainActor func browsing(_ m: MachineModel, _ way: String) async throws {
+    let fm = FileManager.default, at = fm.temporaryDirectory.appendingPathComponent("it's a \(way) $HOME folder").resolvingSymlinksInPath()
+    try? fm.removeItem(at: at)
+    try fm.createDirectory(at: at.appendingPathComponent("-n folder"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: at) }
+    let names = ["two\nlines", "-e", "caf\u{e9} \u{1F600}.txt", ".hidden", "a 'quote'  and \"two\"", "file 10", "file 9"]
+    for (i, n) in names.enumerated() { try Data(count: i + 1).write(to: at.appendingPathComponent(n)) }
+    try fm.createSymbolicLink(at: at.appendingPathComponent("link"), withDestinationURL: at.appendingPathComponent("-n folder"))
+    let f = try await m.folder(at.path)
+    let files = Dictionary(f.entries.filter { $0.kind == .file }.map { ($0.name.precomposedStringWithCanonicalMapping, $0.bytes) }, uniquingKeysWith: { $1 })
+    check(files == Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, Int64($0 + 1)) }), "\(way): lists files by any name, with their size", "\(files)")
+    check(Set(f.entries.filter { $0.kind == .folder }.map(\.name)) == ["-n folder", "link"] && f.entries.count == 9, "\(way): follows a link to a folder", "\(f.entries.map(\.name))")
+    check(f.entries.allSatisfy { fm.fileExists(atPath: $0.path) && abs($0.changed.timeIntervalSinceNow) < 60 }, "\(way): their paths and times are right")
+    let shown = f.sorted(by: .name, hidden: false).map(\.name)
+    check(shown.prefix(2) == ["-n folder", "link"] && !shown.contains(".hidden") && shown.firstIndex(of: "file 9")! < shown.firstIndex(of: "file 10")!, "\(way): folders first, numbers in order", "\(shown)")
+    check(f.sorted(by: .largest, hidden: true, search: "FILE").map(\.name) == ["file 9", "file 10"], "\(way): searches and sorts by size")
+    check(try await m.folder(at.path + "/-n folder").entries.isEmpty, "\(way): an empty folder is empty")
+    let top = try await m.folder("/"), home = try await m.folder(nil)
+    check(top.path == "/" && top.entries.contains { $0.path == "/usr" && $0.kind == .folder } && home.path.count > 1, "\(way): the top and the home folder", home.path)
+    do { _ = try await m.folder("/no/such"); check(false, "\(way): a missing folder") } catch { check(error.localizedDescription.contains("not there"), "\(way): says when a folder is missing", "\(error)") }
+    check(Folder.trail("/a/b c") == ["/a", "/a/b c"] && Folder.trail("/").isEmpty, "the folders above one")
 }
 
 @MainActor func offers() async throws {

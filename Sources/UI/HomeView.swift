@@ -247,6 +247,7 @@ struct HomeView: View {
     @State private var tailnet = Tailnet.shared
 
     enum Sheet: Identifiable {
+    @State private var browsing: Fleet.Item?
         case add, machines, settings
         var id: Self { self }
     }
@@ -282,6 +283,7 @@ struct HomeView: View {
             .shows(problems)
             .sensoryFeedback(.warning, trigger: fleet.items().count { Fleet.Group($0.session.agent) == .waiting }) { $1 > $0 }
             .focusedSceneValue(\.list, .init(new: fleet.machines.first { $0.state == .ready }.map { m in { new(m) } },
+            .sheet(item: $browsing) { i in if let m = fleet[i.machine] { FileBrowser(machine: m, start: i.session.panes.lazy.compactMap { m.panes[$0]?.cwd }.first ?? i.session.cwd) } }
                                              machines: { sheet = .machines }, settings: { sheet = .settings }))
             #if DEBUG
             .onAppear { sheet = Staging.sheet }
@@ -468,6 +470,7 @@ struct HomeView: View {
                 Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
             } preview: {
                 if let m = fleet[item.machine], let p = m.waiting(in: item.session) ?? item.session.panes.first {
+                Button("Browse Files", systemImage: "folder") { browsing = item }
                     ScreenView(model: m, pane: p).frame(width: 340, height: 230)
                 }
             }

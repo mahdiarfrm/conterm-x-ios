@@ -19,6 +19,7 @@ struct SessionView: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
+    @State private var browsing = false
     @State private var uploading: Double?
     @State private var closing: String?
     /// All terminals are under this one, and whether it is in its card there.
@@ -70,6 +71,7 @@ struct SessionView: View {
                     if step == "older", let p = model.pane { model.model(p).view.scroll(by: 5000); model.model(p).view.scroll(by: 5000) }
                     if step == "next" { model.step(1) }
                     if step == "closing" { actions.close() }
+                    if step == "browse" { browsing = true }
                     if step == "pick", overview, let p = model.order.last { pick(ref, p) }
                     if step == "other", overview, let i = fleet.items().last(where: { $0.ref != ref }), let p = i.session.panes.first { pick(i.ref, p) }
                 }
@@ -79,6 +81,12 @@ struct SessionView: View {
             #endif
             .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
             .onChange(of: photos) { _, p in if !p.isEmpty { photos = []; send(p) } }
+            .sheet(isPresented: $browsing) {
+                FileBrowser(machine: machine, start: model.pane.flatMap { machine.panes[$0]?.cwd }) { path in
+                    guard let p = model.pane else { return }
+                    type([path], in: model.model(p))
+                }
+            }
             .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
                 if case .success(let urls) = r { send(urls) }
             }
@@ -190,7 +198,7 @@ struct SessionView: View {
         .init(overview: { showAll(true) }, message: { if let p = model.pane { model.model(p).composing = true } }, tab: { problems.run { try await model.newTab() } },
               right: { problems.run { try await model.split(.horizontal) } },
               down: { problems.run { try await model.split(.vertical) } },
-              photos: { pickingPhotos = true }, files: { pickingFiles = true },
+              photos: { pickingPhotos = true }, files: { pickingFiles = true }, browse: { browsing = true },
               close: { closing = model.pane }, rename: { name = model.name; renaming = true })
     }
 
@@ -250,7 +258,9 @@ struct SessionView: View {
         withAnimation { uploading = 0 }
         defer { withAnimation { uploading = nil } }
         let paths = try await machine.upload(files.map { (name: $0.0, url: $0.1) }) { uploading = $0 }
-        let m = model.model(pane)
+        type(paths, in: model.model(pane))
+    }
+    private func type(_ paths: [String], in m: PaneModel) {
         for p in paths.map({ MachineModel.quoted($0) + " " }) {
             if !m.composing { m.paste(p); continue }
             if let l = m.draft.last, !l.isWhitespace { m.draft += " " }

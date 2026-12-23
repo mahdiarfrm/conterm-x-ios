@@ -84,12 +84,19 @@ private struct OfferCard: View {
 
     private var symbol: String {
         guard case .file(let p) = offer.what else { return "safari" }
-        switch (p as NSString).pathExtension.lowercased() {
+        return FileSymbol.of(p)
+    }
+}
+
+enum FileSymbol {
+    static func of(_ path: String) -> String {
+        switch (path as NSString).pathExtension.lowercased() {
         case "png", "jpg", "jpeg", "gif", "heic", "webp", "svg", "tiff": return "photo"
         case "mp4", "mov", "m4v", "webm", "mkv": return "film"
         case "mp3", "wav", "m4a", "flac", "ogg": return "waveform"
         case "zip", "gz", "tgz", "tar", "xz", "7z": return "archivebox"
         case "pdf", "md", "txt", "doc", "docx", "rtf": return "doc.text"
+        case "swift", "js", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "c", "h", "cpp", "java", "kt", "sh", "html", "css", "json", "yml", "yaml", "toml", "xml": return "chevron.left.forwardslash.chevron.right"
         default: return "doc"
         }
     }
