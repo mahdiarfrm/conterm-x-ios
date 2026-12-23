@@ -30,6 +30,10 @@ iPadOS 26 or later.
   it to the terminal in one piece.
 - **Photos and files.** They are copied to `~/.cache/conterm-x/uploads` on the
   machine, and their paths are typed for you.
+- **Files for you.** Ask an agent to send you a file, or run `cx open report.pdf`:
+  the device you typed on last offers it. It is downloaded when you tap, shown,
+  and can be saved to Photos or Files. The app has to be open. Web addresses open
+  in the browser.
 - **Light and dark**, with the text size of your choice.
 
 A pane takes the size of its smallest viewer. Leaving it on the phone gives it

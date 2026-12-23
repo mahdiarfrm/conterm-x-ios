@@ -5,6 +5,7 @@ struct ContermXApp: App {
     @State private var terminal = Self.makeTerminal()
 
     init() {
+        Offer.clear()
         #if DEBUG
         Staging.look()
         #endif

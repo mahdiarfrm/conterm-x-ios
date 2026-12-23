@@ -65,19 +65,45 @@ final class MachineModel: Identifiable {
         try await withTaskCancellationHandler {
             defer { c.close() }
             // Watching first, so nothing falls between it and the lists.
-            var w = Cx.Request(op: .watch); w.on = true
+            var w = Cx.Request(op: .watch); w.on = true; w.device = Self.device
             _ = try await c.ask(w)
             try await load()
             state = .ready
             while let (kind, data) = try await c.next() {
                 guard kind == .event else { continue }
                 // Output comes often and changes one row only.
-                if let e = try? JSONDecoder().decode(Cx.Event.self, from: data), e.event == .output { printed(e) } else { refresh() }
+                switch try? JSONDecoder().decode(Cx.Event.self, from: data) {
+                case let e? where e.event == .output: printed(e)
+                case let e? where e.event == .browse: offered(e)
+                default: refresh()
+                }
             }
             try Task.checkCancellation()
             throw LinkError("The connection was lost.")
         } onCancel: { c.close() }
     }
+
+    /// This device, for a server to know where the user is. It says nothing of
+    /// the device or its owner.
+    static let device: String = {
+        let key = "device"
+        if let d = UserDefaults.standard.string(forKey: key) { return d }
+        let d = UUID().uuidString
+        UserDefaults.standard.set(d, forKey: key)
+        return d
+    }()
+
+    /// What a program there wants the user to see, the newest last.
+    private(set) var offers: [Offer] = []
+    private func offered(_ e: Cx.Event) {
+        guard let what = Offer.read(e.text) else { return }
+        // Asked again, it may have changed since.
+        offers.filter { $0.what == what }.forEach(decline)
+        offers.append(.init(what, bytes: e.bytes, on: self))
+        // A program that keeps asking doesn't cover the screen.
+        while offers.count > 3 { decline(offers[0]) }
+    }
+    func decline(_ o: Offer) { o.discard(); offers.removeAll { $0 === o } }
 
     private func printed(_ e: Cx.Event) {
         guard let id = e.pane, panes[id] != nil else { return }
@@ -175,7 +201,7 @@ final class MachineModel: Identifiable {
     /// The text and then return, apart: together an agent takes them for
     /// something pasted.
     func answer(_ text: String, in pane: String) async throws {
-        var r = Cx.Request(op: .send, id: pane)
+        var r = Cx.Request(op: .send, id: pane); r.device = Self.device
         if !text.isEmpty { r.text = text; try await ask(r); try await Task.sleep(for: .milliseconds(80)) }
         r.text = "\r"
         try await ask(r)
@@ -219,6 +245,40 @@ final class MachineModel: Identifiable {
             paths.append(path)
         }
         return paths
+    }
+
+    /// Copies a file of the machine to this device. One that didn't arrive whole
+    /// is not kept.
+    func download(_ path: String, to: URL, progress: @escaping @MainActor (Int64) -> Void) async throws {
+        let c = try await machine.open()
+        defer { c.close() }
+        try await withTaskCancellationHandler {
+            try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let part = to.appendingPathExtension("part")
+            guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw LinkError("The file can't be saved here.") }
+            defer { try? FileManager.default.removeItem(at: part) }
+            let file = try FileHandle(forWritingTo: part)
+            defer { try? file.close() }
+            var r = Cx.Request(op: .pipe)
+            // Nothing but a file: a pipe or a device might never end.
+            r.text = "[ -f \(Self.quoted(path)) ] || { echo 'The file is not there any more.' >&2; exit 1; }; exec cat \(Self.quoted(path))"
+            _ = try await c.ask(r)
+            c.send(.input, Data())
+            var got: Int64 = 0
+            while let (kind, d) = try await c.next() {
+                try Task.checkCancellation()
+                if kind == .output { try file.write(contentsOf: d); got += Int64(d.count); progress(got) }
+                if kind == .json {
+                    let r = try JSONDecoder().decode(Cx.Reply.self, from: d)
+                    guard r.ok, r.exitCode == 0 else { throw LinkError(r.text.flatMap { $0.isEmpty ? nil : $0 } ?? r.error ?? "The file could not be read there.") }
+                    try? FileManager.default.removeItem(at: to)
+                    try FileManager.default.moveItem(at: part, to: to)
+                    return
+                }
+            }
+            try Task.checkCancellation()
+            throw LinkError("The connection was lost.")
+        } onCancel: { c.close() }
     }
 
     nonisolated static func receive(_ folder: String, _ name: String) -> String {

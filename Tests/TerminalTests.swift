@@ -27,6 +27,13 @@ import SwiftUI
     check(ArrowKey.side(.init(width: 20, height: 22), was: .right) == .right && ArrowKey.side(.init(width: 20, height: 40), was: .right) == .down, "a diagonal doesn't waver")
 }
 
+func filesAndPages() {
+    check(Offer.read("/a/b c.png") == .file("/a/b c.png") && Offer.read("https://x.dev/a") == .page(URL(string: "https://x.dev/a")!)
+        && Offer.read("http://localhost:3000") == .local(URL(string: "http://localhost:3000")!), "tells files from pages")
+    check(["", "file:///etc/passwd", "tel:1", "/", "/a/..", "x.png", "https://"].allSatisfy { Offer.read($0) == nil } && Offer.read(nil) == nil, "offers nothing else")
+    check(Offer.fileName("/a/b\n.png") == "b.png", "a name has no control characters")
+}
+
 func programs() {
     func pane(_ title: String?, agent: Cx.Agent? = nil, command: String? = nil, cwd: String? = "/x/web") -> Cx.PaneInfo {
         var p = Cx.PaneInfo(id: "P", pid: 1, size: .init(cols: 80, rows: 24), attached: false, cwd: cwd, title: title, created: .now)

@@ -118,7 +118,7 @@ final class PaneModel: Identifiable {
         defer { c.close(); if channel === c { channel = nil } }
         return try await withTaskCancellationHandler {
             var r = Cx.Request(op: .attach, id: id)
-            r.size = size
+            r.size = size; r.device = MachineModel.device
             // One the machine lost in a restart is brought back; one that
             // ended is not started anew.
             r.existingOnly = !machine.saved.contains(id)

@@ -52,6 +52,25 @@ func names() {
     check(Fleet.grouped(m.sessions.map { .init(machine: m.id, session: $0) }).first?.0 == .waiting, "\(way): who waits is first")
 
     check(try await m.screen(pane, last: 5).split(separator: "\n", omittingEmptySubsequences: false).count <= 5, "\(way): reads the end of a screen")
+    // A program there offers a file, by its name quotes and all.
+    let there = FileManager.default.temporaryDirectory.appendingPathComponent("it's \(way) $HOME.bin"), content = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+    try content.write(to: there)
+    defer { try? FileManager.default.removeItem(at: there) }
+    var b = Cx.Request(op: .browse, id: pane); b.text = there.path
+    let o = try await m.machine.open(); let shownOn = try await o.ask(b).text; o.close()
+    await until("\(way): a file is offered") { m.offers.count == 1 }
+    if let f = m.offers.first {
+        check(shownOn == "phone" && f.bytes == 3_000_000 && f.state == .offered, "\(way): and not fetched unasked")
+        f.fetch()
+        await until("\(way): it is fetched") { if case .here = f.state { true } else { false } }
+        if case .here(let u) = f.state { check((try? Data(contentsOf: u)) == content && u.lastPathComponent == there.lastPathComponent, "\(way): whole, under its name") }
+        m.decline(f)
+        if case .here(let u) = f.state { check(!FileManager.default.fileExists(atPath: u.path) && m.offers.isEmpty, "\(way): dismissed, it is gone") }
+    }
+    let gone = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    do { try await m.download("/no/such file", to: gone) { _ in }; check(false, "\(way): a missing file") }
+    catch { check(error.localizedDescription.contains("not there") && !FileManager.default.fileExists(atPath: gone.path), "\(way): says when a file is missing", "\(error)") }
+
     _ = try await m.split(pane, .vertical)
     let tab = try await m.newTab(in: id, like: pane)
     await until("\(way): split and new tab") { m.sessions.first { $0.id == id }?.panes.count == 3 }
@@ -186,6 +205,7 @@ colours()
 motion()
 terminals()
 programs()
+filesAndPages()
 await welcome()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }

@@ -109,6 +109,10 @@ struct RootView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom = $0 }
         .environment(\.bottomInset, bottom)
+        .overlay(alignment: width == .compact ? .top : .topTrailing) {
+            // Under the title of a terminal, or the switcher of the list.
+            Offers(fleet: fleet).padding(.top, 60)
+        }
         .hostKeyQuestion()
         .onOpenURL { link = MachineLink($0.absoluteString) }
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }

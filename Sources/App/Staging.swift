@@ -142,6 +142,7 @@ enum Staging {
             guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first, let root = window.rootViewController else { continue }
             let up = step == "keyboard"
             switch step {
+            case "fetch": Fleet.shared.machines.flatMap(\.offers).forEach { $0.fetch() }
             case "shot":
                 guard let to = ProcessInfo.processInfo.environment["CX_STAGE_SHOTS"] else { continue }
                 n += 1
