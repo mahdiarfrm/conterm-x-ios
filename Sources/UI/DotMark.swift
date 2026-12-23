@@ -37,7 +37,7 @@ struct DotFieldView: View {
         if calm { return 1 / 20 }
         if form == .sphere || form == .lost { return 1 / 24 }
         if power.isLow { return 1 / 30 }
-        return side < 110 ? 1 / 60 : nil
+        return side < 110 || (form == .connected && landing.isEmpty) ? 1 / 60 : nil
     }
 
     var body: some View {
