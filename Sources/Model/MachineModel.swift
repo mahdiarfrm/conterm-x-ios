@@ -1,0 +1,184 @@
+import Foundation
+import Observation
+
+/// A machine as its server last described it, kept current by its events.
+@MainActor @Observable
+final class MachineModel: Identifiable {
+    enum State: Equatable { case connecting, ready, lost(String) }
+
+    private(set) var machine: Machine
+    private(set) var state = State.connecting
+    private(set) var sessions: [Cx.SessionInfo] = []
+    private(set) var panes: [String: Cx.PaneInfo] = [:]
+    /// Panes whose shells ended with the machine; opened, they come back.
+    private(set) var saved: Set<String> = []
+    /// Changes with every answer, for who keeps something made of it.
+    private(set) var revision = 0
+    nonisolated let id: UUID
+
+    @ObservationIgnored private var watch: Task<Void, Never>?
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var wake: CheckedContinuation<Void, Never>?
+
+    init(_ machine: Machine) { self.machine = machine; id = machine.id }
+
+    func update(_ m: Machine) { machine = m; stop(); start() }
+
+    func start() {
+        guard watch == nil else { return }
+        state = .connecting
+        watch = Task { [weak self] in
+            var tries = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                let began = Date()
+                do { try await follow(); state = .connecting } catch is CancellationError { return } catch {
+                    if Task.isCancelled { return }
+                    // One that lasted is tried again at once, and quietly.
+                    if began.timeIntervalSinceNow < -20 { tries = 0; state = .connecting }
+                    else { state = .lost(error.localizedDescription) }
+                }
+                let wait = min(pow(2, Double(tries)), 30)
+                tries += 1
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+
+    func stop() {
+        watch?.cancel(); watch = nil
+        refreshing?.cancel(); refreshing = nil
+        if case .ssh(let l) = machine.way { Task { await SSHLines.shared.drop(l.id) } }
+    }
+
+    /// Now, and not when the pause between tries is over.
+    func retry() { stop(); start() }
+
+    private func follow() async throws {
+        let c = try await machine.open()
+        try await withTaskCancellationHandler {
+            defer { c.close() }
+            // Watching first, so nothing falls between it and the lists.
+            _ = try await c.ask(.init(op: .watch))
+            try await load()
+            state = .ready
+            while let (kind, _) = try await c.next() { if kind == .event { refresh() } }
+            try Task.checkCancellation()
+            throw LinkError("The connection was lost.")
+        } onCancel: { c.close() }
+    }
+
+    /// Events come in bursts; one question answers them.
+    func refresh() {
+        guard refreshing == nil else { again = true; return }
+        refreshing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let self, !Task.isCancelled else { return }
+            try? await load()
+            guard !Task.isCancelled else { return }
+            refreshing = nil
+            if again { again = false; refresh() }
+        }
+    }
+
+    private func load() async throws {
+        let c = try await machine.open()
+        defer { c.close() }
+        let sessions = try await c.ask(.init(op: .sessions)).sessions ?? []
+        let list = try await c.ask(.init(op: .list))
+        try Task.checkCancellation()
+        self.sessions = sessions
+        panes = Dictionary((list.panes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        saved = Set(list.saved ?? [])
+        revision += 1
+    }
+
+    @discardableResult func ask(_ r: Cx.Request) async throws -> Cx.Reply {
+        let c = try await machine.open()
+        defer { c.close() }
+        let reply = try await c.ask(r)
+        refresh()
+        return reply
+    }
+
+    /// A session with its layout.
+    func session(_ id: String) async throws -> Cx.SessionInfo? {
+        let c = try await machine.open()
+        defer { c.close() }
+        return try await c.ask(.init(op: .session, id: id)).sessions?.first
+    }
+
+    // MARK: Changes
+
+    /// For a server no app has given an environment to.
+    static let environment = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "en_US.UTF-8"]
+
+    func newSession(named name: String?, running command: String? = nil) async throws -> String {
+        var r = Cx.Request(op: .new)
+        r.label = name; r.text = command; r.env = Self.environment
+        guard let s = try await ask(r).session else { throw LinkError("The server made no session.") }
+        return s
+    }
+    func newTab(in session: String, like pane: String?) async throws -> String? {
+        var r = Cx.Request(op: .tab)
+        r.sessionID = session; r.env = Self.environment; r.cwd = pane.flatMap { panes[$0]?.cwd }
+        return try await ask(r).pane
+    }
+    func split(_ pane: String, _ axis: Cx.Axis) async throws -> String? {
+        var r = Cx.Request(op: .split, id: pane)
+        r.axis = axis; r.env = Self.environment
+        return try await ask(r).pane
+    }
+    func rename(_ session: String, to name: String) async throws {
+        var r = Cx.Request(op: .rename, id: session)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        r.label = name.isEmpty ? nil : name
+        try await ask(r)
+    }
+    func end(_ session: String) async throws { try await ask(.init(op: .end, id: session)) }
+    func close(pane: String) async throws { try await ask(.init(op: .kill, id: pane)) }
+
+    /// Puts files on the machine and gives their paths there.
+    func upload(_ files: [(name: String, url: URL)], progress: @escaping @MainActor (Double) -> Void) async throws -> [String] {
+        let total = max(files.reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.url.path)[.size] as? Int) ?? 0) }, 1)
+        var sent = 0, paths: [String] = []
+        // A folder for each time: two photos of one name both stay.
+        let folder = ".cache/conterm-x/uploads/" + UUID().uuidString.prefix(8).lowercased()
+        for f in files {
+            let c = try await machine.open()
+            defer { c.close() }
+            var r = Cx.Request(op: .pipe)
+            r.text = Self.receive(folder, f.name)
+            _ = try await c.ask(r)
+            let file = try FileHandle(forReadingFrom: f.url)
+            defer { try? file.close() }
+            while let d = try file.read(upToCount: 1 << 16), !d.isEmpty {
+                try await c.deliver(.input, d)
+                sent += d.count
+                progress(Double(sent) / Double(total))
+            }
+            c.send(.input, Data())
+            var said = Data()
+            while let (kind, d) = try await c.next() {
+                if kind == .output { said += d }
+                if kind == .json {
+                    let r = try JSONDecoder().decode(Cx.Reply.self, from: d)
+                    guard r.ok, r.exitCode ?? 0 == 0 else { throw LinkError(r.text.flatMap { $0.isEmpty ? nil : $0 } ?? r.error ?? "The file could not be written there.") }
+                    break
+                }
+            }
+            let path = String(decoding: said, as: UTF8.self).trimmingCharacters(in: .newlines)
+            guard path.hasPrefix("/") else { throw LinkError("The connection was lost.") }
+            paths.append(path)
+        }
+        return paths
+    }
+
+    nonisolated static func receive(_ folder: String, _ name: String) -> String {
+        let n = quoted(name.replacingOccurrences(of: "/", with: "-"))
+        return "d=\"$HOME\"/\(quoted(folder)); mkdir -p \"$d\" && cat > \"$d\"/\(n).part && mv \"$d\"/\(n).part \"$d\"/\(n) && printf '%s\\n' \"$d\"/\(n)"
+    }
+    /// As one word of a shell.
+    nonisolated static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}

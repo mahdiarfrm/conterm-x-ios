@@ -1,0 +1,94 @@
+import Foundation
+import Observation
+
+/// An open session: its tabs, and the pane in use in it.
+@MainActor @Observable
+final class SessionModel {
+    let ref: SessionRef
+    let machine: MachineModel
+    private(set) var tabs: [SessionTab] = []
+    private(set) var name = ""
+    private(set) var loaded = false
+    private(set) var problem: String?
+    /// The pane being used. Its tab is the one shown.
+    var pane: String? { didSet { if pane != oldValue { onPane?() } } }
+    @ObservationIgnored var onPane: (() -> Void)?
+
+    @ObservationIgnored private var models: [String: PaneModel] = [:]
+    @ObservationIgnored private let app: Ghostty.App
+    /// Just made here, to go to once it is in the layout.
+    @ObservationIgnored private var coming: String?
+
+    init(_ ref: SessionRef, on machine: MachineModel, app: Ghostty.App) {
+        self.ref = ref; self.machine = machine; self.app = app
+        name = machine.sessions.first { $0.id == ref.session }?.name ?? ""
+    }
+
+    func model(_ pane: String) -> PaneModel {
+        if let m = models[pane] { return m }
+        let m = PaneModel(pane, on: machine, app: app)
+        models[pane] = m
+        return m
+    }
+
+    var tab: SessionTab? { tabs.first { $0.tree.panes.contains(pane ?? "") } }
+    /// Every pane in order, for swiping through them.
+    var order: [String] { tabs.flatMap(\.tree.panes) }
+
+    func load() async {
+        do {
+            guard let s = try await machine.session(ref.session) else {
+                if loaded { tabs = []; pane = nil } else { problem = "This session has ended." }
+                loaded = true
+                return
+            }
+            apply(s, live: Set(machine.panes.keys).union(machine.saved))
+        } catch is CancellationError {} catch { if !loaded { problem = error.localizedDescription } }
+    }
+
+    func apply(_ s: Cx.SessionInfo, live: Set<String>) {
+        let before = order
+        name = s.name
+        let new = SessionLayout.tabs(s, live: live)
+        if new != tabs { tabs = new }
+        loaded = true
+        problem = nil
+        let now = order
+        if let c = coming, now.contains(c) { coming = nil; pane = c }
+        else if pane == nil || !now.contains(pane!) {
+            // The one next to it, as when a tab closes on the Mac.
+            let at = pane.flatMap { before.firstIndex(of: $0) } ?? 0
+            pane = now.isEmpty ? nil : now[min(at, now.count - 1)]
+        }
+        for (id, m) in models where !now.contains(id) { m.stop(); models[id] = nil }
+    }
+
+    /// Attaches the panes on the screen and lets go of the others.
+    func show(_ shown: Set<String>) {
+        for (id, m) in models where !shown.contains(id) { m.stop() }
+        for id in shown { model(id).start() }
+    }
+    func leave() { models.values.forEach { $0.stop() } }
+    func restart(_ shown: Set<String>) { leave(); show(shown) }
+
+    func step(_ by: Int) {
+        let all = order
+        guard let pane, let i = all.firstIndex(of: pane), all.indices.contains(i + by) else { return }
+        self.pane = all[i + by]
+    }
+
+    func title(of pane: String, in tab: SessionTab) -> String {
+        if tab.named, tab.tree.panes.count == 1 { return tab.title }
+        let info = machine.panes[pane]
+        if let l = info?.label { return l }
+        if let t = info?.title, !t.isEmpty { return t }
+        return SessionLayout.folder(info?.cwd) ?? tab.title
+    }
+
+    func newTab() async throws { coming = try await machine.newTab(in: ref.session, like: pane); await load() }
+    func split(_ axis: Cx.Axis) async throws {
+        guard let pane else { return }
+        coming = try await machine.split(pane, axis)
+        await load()
+    }
+}

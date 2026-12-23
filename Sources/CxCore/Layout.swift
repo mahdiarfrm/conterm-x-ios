@@ -1,0 +1,98 @@
+import Foundation
+
+/// How a session's panes are arranged, read from the record the Mac app keeps.
+/// The names of the fields are those of `SessionStore` in conterm-x.
+indirect enum PaneTree: Equatable, Sendable {
+    case pane(String)
+    case split(axis: Cx.Axis, fraction: Double, PaneTree, PaneTree)
+
+    var panes: [String] {
+        switch self {
+        case .pane(let id): [id]
+        case .split(_, _, let a, let b): a.panes + b.panes
+        }
+    }
+
+    /// Without the panes that are gone; nil when none is left.
+    func keeping(_ ids: Set<String>) -> PaneTree? {
+        switch self {
+        case .pane(let id): return ids.contains(id) ? self : nil
+        case .split(let axis, let f, let a, let b):
+            guard let a = a.keeping(ids) else { return b.keeping(ids) }
+            guard let b = b.keeping(ids) else { return a }
+            return .split(axis: axis, fraction: f, a, b)
+        }
+    }
+
+    func splitting(_ id: String, _ axis: Cx.Axis, with new: String) -> PaneTree? {
+        switch self {
+        case .pane(let mine): return mine == id ? .split(axis: axis, fraction: 0.5, self, .pane(new)) : nil
+        case .split(let x, let f, let a, let b):
+            if let a = a.splitting(id, axis, with: new) { return .split(axis: x, fraction: f, a, b) }
+            if let b = b.splitting(id, axis, with: new) { return .split(axis: x, fraction: f, a, b) }
+            return nil
+        }
+    }
+}
+
+struct SessionTab: Identifiable, Equatable, Sendable {
+    var title: String
+    /// The user named it, so what runs in it doesn't.
+    var named: Bool
+    var tree: PaneTree
+    /// By its first pane: tabs have no ID of their own in the record.
+    var id: String { tree.panes[0] }
+}
+
+enum SessionLayout {
+    private struct Window: Decodable { var tabs: [Tab]; var selectedIndex: Int? }
+    private struct Tab: Decodable { var title: String; var customTitle: Bool?; var tree: Node? }
+    private indirect enum Node: Decodable {
+        case leaf(String?), split(String, Double, Node, Node)
+        private enum Key: String, CodingKey { case kind, paneID, axis, fraction, first, second }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            if try c.decode(String.self, forKey: .kind) == "split" {
+                self = .split(try c.decode(String.self, forKey: .axis), try c.decode(Double.self, forKey: .fraction),
+                              try c.decode(Node.self, forKey: .first), try c.decode(Node.self, forKey: .second))
+            } else { self = .leaf(try c.decodeIfPresent(String.self, forKey: .paneID)) }
+        }
+        var tree: PaneTree? {
+            switch self {
+            case .leaf(let id): return id.map(PaneTree.pane)
+            case .split(let axis, let f, let a, let b):
+                guard let a = a.tree else { return b.tree }
+                guard let b = b.tree else { return a }
+                return .split(axis: Cx.Axis(rawValue: axis) ?? .horizontal, fraction: min(max(f, 0.1), 0.9), a, b)
+            }
+        }
+    }
+
+    /// The tabs of a session. `live` are the panes with a shell; one that has
+    /// none but is saved comes back when it is opened, so it is in there too.
+    static func tabs(_ s: Cx.SessionInfo, live: Set<String>) -> [SessionTab] {
+        let window = s.layout.flatMap { try? JSONDecoder().decode(Window.self, from: $0) }
+        var tabs = (window?.tabs ?? []).compactMap { t in
+            t.tree?.tree?.keeping(live).map { SessionTab(title: t.title, named: t.customTitle ?? false, tree: $0) }
+        }
+        var placed = Set(tabs.flatMap(\.tree.panes))
+        // Made since the app last wrote the layout.
+        for p in s.added ?? [] where live.contains(p.pane) && !placed.contains(p.pane) {
+            placed.insert(p.pane)
+            if let beside = p.beside, let i = tabs.firstIndex(where: { $0.tree.panes.contains(beside) }),
+               let t = tabs[i].tree.splitting(beside, p.axis ?? .horizontal, with: p.pane) {
+                tabs[i].tree = t
+            } else { tabs.append(.init(title: folder(p.cwd) ?? s.title, named: false, tree: .pane(p.pane))) }
+        }
+        for id in s.panes where live.contains(id) && !placed.contains(id) {
+            placed.insert(id)
+            tabs.append(.init(title: s.title, named: false, tree: .pane(id)))
+        }
+        return tabs
+    }
+
+    static func folder(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        return (path as NSString).lastPathComponent
+    }
+}

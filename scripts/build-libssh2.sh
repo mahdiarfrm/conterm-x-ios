@@ -79,7 +79,7 @@ build_openssl() { # slice configure-target min-version-flag
             no-shared no-async no-tests no-docs no-legacy \
             --prefix="$prefix" \
             "${minflag}=${IOS_MIN}" -O2
-        make -j"$(sysctl -n hw.ncpu)" build_libs
+        make -j4 build_libs
         make install_dev
     ) > "$WORK/openssl-$slice.log" 2>&1 || {
         echo "ERROR: openssl/$slice failed — see $WORK/openssl-$slice.log" >&2
@@ -97,32 +97,23 @@ build_libssh2() { # slice sdk arch cmake-sysroot
     local src="$PWD/$WORK/libssh2-$LIBSSH2_VERSION"
     local ssl="$PWD/$WORK/openssl-$slice"
     local prefix="$PWD/$WORK/libssh2-$slice"
-    [[ -f "$prefix/lib/libssh2.a" ]] && { echo "==> libssh2/$slice already built"; return 0; }
+    [[ -f "$prefix/include/libssh2.h" ]] && { echo "==> libssh2/$slice already built"; return 0; }
 
     echo "==> building libssh2 for $slice"
+    local triple="arm64-apple-ios$IOS_MIN"
+    [[ "$slice" == simulator ]] && triple="$triple-simulator"
     rm -rf "$WORK/build-libssh2-$slice"
     mkdir -p "$WORK/build-libssh2-$slice"
     (
         cd "$WORK/build-libssh2-$slice"
-        cmake "$src" \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT="$sysroot" \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" \
-            -DCMAKE_INSTALL_PREFIX="$prefix" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCRYPTO_BACKEND=OpenSSL \
-            -DOPENSSL_ROOT_DIR="$ssl" \
-            -DOPENSSL_INCLUDE_DIR="$ssl/include" \
-            -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" \
-            -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DBUILD_STATIC_LIBS=ON \
-            -DBUILD_EXAMPLES=OFF \
-            -DBUILD_TESTING=OFF \
-            -DENABLE_ZLIB_COMPRESSION=OFF
-        cmake --build . --config Release -j"$(sysctl -n hw.ncpu)"
-        cmake --install .
+        # Its own configure, so nothing but Xcode is needed.
+        "$src/configure" --host=aarch64-apple-darwin --prefix="$prefix" \
+            --with-crypto=openssl --with-libssl-prefix="$ssl" --without-libz \
+            --disable-shared --enable-static --disable-examples-build --disable-tests \
+            CC="$(xcrun -f clang) -target $triple -isysroot $sysroot" CFLAGS="-O2"
+        make -j4 -C src
+        make -C src install
+        mkdir -p "$prefix/include" && cp "$src"/include/*.h "$prefix/include/"
     ) > "$WORK/libssh2-$slice.log" 2>&1 || {
         echo "ERROR: libssh2/$slice failed — see $WORK/libssh2-$slice.log" >&2
         tail -30 "$WORK/libssh2-$slice.log" >&2

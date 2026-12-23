@@ -37,7 +37,7 @@ enum Ghostty {
         }
     }
 
-    static let log = Logger(subsystem: "dev.conterm.ios", category: "ghostty")
+    static let log = Logger(subsystem: "app.conterm-x.ios", category: "ghostty")
 
     /// Build info, for the diagnostics screen and bug reports.
     static var versionString: String {

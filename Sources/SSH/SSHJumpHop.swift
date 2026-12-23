@@ -25,7 +25,7 @@ final class SSHJumpHop: @unchecked Sendable {
     private let channel: OpaquePointer
     private var torn = false
 
-    private static let log = Logger(subsystem: "dev.conterm.ios", category: "ssh.jump")
+    private static let log = Logger(subsystem: "app.conterm-x.ios", category: "ssh.jump")
 
     private init(socket: Int32, session: OpaquePointer, channel: OpaquePointer) {
         self.socket = socket

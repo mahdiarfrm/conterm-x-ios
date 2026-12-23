@@ -1,0 +1,266 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MachinesView: View {
+    let fleet: Fleet
+    @State private var editing: Machine?
+    @State private var adding = false
+    @State private var removing: MachineModel?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(fleet.machines) { m in
+                    Button { editing = m.machine } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.machine.name)
+                                Text(m.machine.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Text(state(m)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                    .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
+                }
+            }
+            .overlay { if fleet.machines.isEmpty { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
+            .navigationTitle("Machines")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Add", systemImage: "plus") { adding = true } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } }
+            }
+            .sheet(item: $editing) { MachineEditor(machine: $0, fleet: fleet) }
+            .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet) }
+            .confirmationDialog("Remove this machine?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                                titleVisibility: .visible, presenting: removing) { m in
+                Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
+            } message: { _ in Text("Its sessions keep running there.") }
+        }
+    }
+    private func state(_ m: MachineModel) -> String {
+        switch m.state { case .ready: "Connected"; case .connecting: "Connecting"; case .lost: "No answer" }
+    }
+}
+
+struct MachineEditor: View {
+    let machine: Machine?
+    let fleet: Fleet
+    @Environment(\.dismiss) private var dismiss
+    @State private var way = 0
+    @State private var name = ""
+    @State private var tailnet = ""
+    @State private var login = SSHLogin()
+    @State private var port = "22"
+    @State private var password = ""
+    @State private var testing: Task<Void, Never>?
+    @State private var problem: String?
+    @State private var importing = false
+    @State private var copied = false
+    @State private var keys = KeyLibrary.shared
+    @FocusState private var focus: Field?
+    private enum Field { case tailnet, host }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Connect over", selection: $way) { Text("Tailscale").tag(0); Text("SSH").tag(1) }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear).listRowInsets(.init())
+                }
+                if way == 0 { tailscale } else { ssh }
+                Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") }
+                if let problem {
+                    Section {
+                        Label { Text(problem) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
+                        Button("Save Anyway") { save() }
+                    }
+                }
+            }
+            .navigationTitle(machine == nil ? "Add a Machine" : "Edit Machine")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { testing?.cancel(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if testing != nil { ProgressView() } else {
+                        Button(machine == nil ? "Add" : "Save", systemImage: "checkmark", action: check).disabled(made == nil)
+                    }
+                }
+            }
+            .hostKeyQuestion()
+            .interactiveDismissDisabled(testing != nil)
+            .onAppear(perform: fill)
+            .onChange(of: way) { problem = nil }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in if case .success(let u) = r { importKey(u) } }
+        }
+    }
+
+    private var tailscale: some View {
+        Section {
+            TextField("Name on your tailnet", text: $tailnet).plainTyping().focused($focus, equals: .tailnet)
+        } footer: {
+            Text("The Tailscale app has to be on, here and on that machine. On a Mac, turn on Settings › Machines › Open to my devices in Conterm X. On Linux, run “cx tailscale on”.")
+        }
+    }
+
+    @ViewBuilder private var ssh: some View {
+        Section {
+            TextField("Host", text: $login.hostname).plainTyping().keyboardType(.URL).focused($focus, equals: .host)
+            TextField("User", text: $login.username).plainTyping()
+            TextField("Port", text: $port).keyboardType(.numberPad)
+        } footer: { Text("Conterm X has to be on that machine.") }
+        Section {
+            Picker("Log in with", selection: $login.auth) {
+                Text("Password").tag(SSHLogin.Auth.password)
+                Text("Key").tag(SSHLogin.Auth.privateKey)
+            }
+            if login.auth == .password {
+                SecureField(machine == nil ? "Password" : "Password (unchanged)", text: $password)
+            } else {
+                Picker("Key", selection: $login.keyID) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(keys.keys) { Text($0.name).tag(UUID?.some($0.id)) }
+                }
+                Button("Make a New Key", action: makeKey)
+                Button("Import a Key") { importing = true }
+                if let line = publicLine {
+                    Button(copied ? "Copied" : "Copy Public Key") { UIPasteboard.general.string = line; copied = true }
+                }
+                if let k = login.keyID.flatMap(keys.key), k.isEncrypted { SecureField("Passphrase", text: $password) }
+            }
+        } footer: {
+            if login.auth == .privateKey, publicLine != nil { Text("Add the public key to ~/.ssh/authorized_keys on that machine.") }
+        }
+    }
+
+    private var suggested: String {
+        way == 0 ? tailnet.replacingOccurrences(of: "ts://", with: "").split(separator: ".").first.map(String.init) ?? "" : login.hostname
+    }
+    private var made: Machine? {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        var m = machine ?? Machine(name: "", way: .ssh(login))
+        m.name = n.isEmpty ? suggested : n
+        if way == 0 {
+            guard let w = Machine.tailscale(tailnet) else { return nil }
+            m.way = w
+        } else {
+            var l = login
+            l.hostname = l.hostname.trimmingCharacters(in: .whitespaces)
+            l.username = l.username.trimmingCharacters(in: .whitespaces)
+            guard !l.hostname.isEmpty, !l.username.isEmpty, let p = Int(port), 1...65535 ~= p, l.auth == .password || l.keyID != nil else { return nil }
+            l.port = p
+            m.way = .ssh(l)
+        }
+        return m
+    }
+
+    private func fill() {
+        guard let machine else { focus = .tailnet; return }
+        name = machine.name
+        switch machine.way {
+        case .tailscale(let n, let p): way = 0; tailnet = p == TCPLink.port ? n : "\(n):\(p)"
+        case .ssh(let l): way = 1; login = l; port = "\(l.port)"
+        }
+    }
+
+    /// Tried before it is saved, so what is wrong is said here.
+    private func check() {
+        guard let m = made else { return }
+        problem = nil
+        storeSecret()
+        testing = Task {
+            defer { testing = nil }
+            do {
+                if case .ssh(let l) = m.way { await SSHLines.shared.drop(l.id) }
+                let c = try await m.open()
+                _ = try await c.ask(.init(op: .ping))
+                c.close()
+                save()
+            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+    private func storeSecret() {
+        guard way == 1, !password.isEmpty else { return }
+        do { try KeyStore.shared.set(password, for: login.id, kind: login.auth == .password ? .password : .passphrase) } catch { problem = error.localizedDescription }
+    }
+    private func save() {
+        guard let m = made else { return }
+        storeSecret()
+        fleet.save(m)
+        dismiss()
+    }
+
+    // MARK: Keys
+
+    private var publicLine: String? { login.keyID.flatMap { UserDefaults.standard.string(forKey: "public." + $0.uuidString) } }
+    private func makeKey() {
+        let k = SSHKeyGen.ed25519(comment: "conterm-x-ios")
+        do {
+            let key = try keys.add(text: k.privateKey, name: "Key \(keys.keys.count + 1)")
+            UserDefaults.standard.set(k.publicLine, forKey: "public." + key.id.uuidString)
+            login.keyID = key.id
+            copied = false
+        } catch { problem = error.localizedDescription }
+    }
+    private func importKey(_ u: URL) {
+        let open = u.startAccessingSecurityScopedResource()
+        defer { if open { u.stopAccessingSecurityScopedResource() } }
+        do { login.keyID = try keys.add(text: String(contentsOf: u, encoding: .utf8), name: u.lastPathComponent).id }
+        catch { problem = error.localizedDescription }
+    }
+}
+
+private extension View {
+    func plainTyping() -> some View { textInputAutocapitalization(.never).autocorrectionDisabled() }
+}
+
+/// Asked the first time a machine is reached over ssh.
+private struct HostKeyQuestion: ViewModifier {
+    @State private var trust = HostKeyTrust.shared
+    @State private var here = false
+    func body(content: Content) -> some View {
+        content
+            .alert("Is this the right machine?", isPresented: Binding(get: { here && trust.pending != nil }, set: { _ in }), presenting: trust.pending) { r in
+                Button("Trust") { trust.resolve(r, trust: true) }
+                Button("Cancel", role: .cancel) { trust.resolve(r, trust: false) }
+            } message: { r in
+                Text("This is the first connection to \(r.address.hostname). Its key is:\n\(r.fingerprint)")
+            }
+            .onAppear { here = true }.onDisappear { here = false }
+    }
+}
+extension View { func hostKeyQuestion() -> some View { modifier(HostKeyQuestion()) } }
+
+struct SettingsView: View {
+    @AppStorage(TextSize.key) private var size = 0
+    @Environment(\.dismiss) private var dismiss
+    @State private var keys = KeyLibrary.shared
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Stepper("Text Size", value: $size, in: TextSize.range)
+                    Text("~/project $ make").font(.system(size: 12 * pow(1.087, Double(size)), design: .monospaced)).foregroundStyle(.secondary)
+                } footer: { Text("For sessions you open from now on.") }
+                if !keys.keys.isEmpty {
+                    Section("SSH Keys") {
+                        ForEach(keys.keys) { k in LabeledContent(k.name, value: k.format.label) }
+                            .onDelete { $0.map { keys.keys[$0] }.forEach(keys.delete) }
+                    }
+                }
+                Section {
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL.") }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }
+        }
+    }
+}

@@ -1,0 +1,59 @@
+diff --git a/src/build/SharedDeps.zig b/src/build/SharedDeps.zig
+index b68be92..7c8866a 100644
+--- a/src/build/SharedDeps.zig
++++ b/src/build/SharedDeps.zig
+@@ -441,10 +441,10 @@ pub fn add(
+     if (step.rootModuleTarget().os.tag.isDarwin()) {
+         try @import("apple_sdk").addPaths(b, step);
+ 
+-        const metallib = self.metallib.?;
+-        metallib.output.addStepDependencies(&step.step);
+-        step.root_module.addAnonymousImport("ghostty_metallib", .{
+-            .root_source_file = metallib.output,
++        // The source, compiled by Metal itself at launch: building needs no
++        // Metal toolchain, and one library fits every Apple platform.
++        step.root_module.addAnonymousImport("ghostty_metal_source", .{
++            .root_source_file = step.step.owner.path("src/renderer/shaders/shaders.metal"),
+         });
+     }
+ 
+diff --git a/src/renderer/metal/shaders.zig b/src/renderer/metal/shaders.zig
+index 0be0235..7f4b960 100644
+--- a/src/renderer/metal/shaders.zig
++++ b/src/renderer/metal/shaders.zig
+@@ -334,23 +334,24 @@ pub const BgImage = extern struct {
+ fn initLibrary(device: objc.Object) !objc.Object {
+     const start = try std.time.Instant.now();
+ 
+-    const data = try macos.dispatch.Data.create(
+-        @embedFile("ghostty_metallib"),
+-        macos.dispatch.queue.getMain(),
+-        macos.dispatch.Data.DESTRUCTOR_DEFAULT,
++    const source = try macos.foundation.String.createWithBytes(
++        @embedFile("ghostty_metal_source"),
++        .utf8,
++        false,
+     );
+-    defer data.release();
++    defer source.release();
+ 
+     var err: ?*anyopaque = null;
+     const library = device.msgSend(
+         objc.Object,
+-        objc.sel("newLibraryWithData:error:"),
+-        .{
+-            data,
+-            &err,
+-        },
++        objc.sel("newLibraryWithSource:options:error:"),
++        .{ source, @as(?*anyopaque, null), &err },
+     );
+-    try checkError(err);
++    // A warning is reported as an error too, beside a library that works.
++    if (library.value == null) {
++        try checkError(err);
++        return error.MetalFailed;
++    }
+ 
+     const end = try std.time.Instant.now();
+     log.debug("shader library loaded time={}us", .{end.since(start) / std.time.ns_per_us});

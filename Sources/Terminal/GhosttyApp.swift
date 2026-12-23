@@ -62,6 +62,8 @@ extension Ghostty {
         /// hands `userdata` back on most callbacks but not `wakeup_cb`, which
         /// is exactly the one that needs to find us.
         nonisolated(unsafe) static var current: App?
+        /// The surfaces read it, so it stays.
+        private var config: Config?
 
         // MARK: - Ticking
 
@@ -82,6 +84,14 @@ extension Ghostty {
 
         func setFocus(_ focused: Bool) {
             ghostty_app_set_focus(handle, focused)
+        }
+
+        /// Colours every terminal for the scheme the system is in.
+        func setScheme(dark: Bool) {
+            guard let config = Config(settings: Config.colors(dark: dark)) else { return }
+            ghostty_app_update_config(handle, config.handle)
+            SurfaceRegistry.shared.all.forEach { ghostty_surface_update_config($0, config.handle) }
+            self.config = config
         }
 
         func setColorScheme(_ scheme: UIUserInterfaceStyle) {
@@ -133,6 +143,12 @@ extension Ghostty {
 
         deinit { ghostty_config_free(handle) }
 
+        /// Plain black or white under Ghostty's own palette, darker on white.
+        static func colors(dark: Bool) -> [String: String] {
+            dark ? ["background": "0b0b0d", "foreground": "ececf0", "cursor-color": "b48cff"]
+                 : ["background": "ffffff", "foreground": "1c1c1e", "cursor-color": "7a3ff2", "minimum-contrast": "3"]
+        }
+
         /// Defaults for a terminal that only ever talks to a remote host.
         private static let defaults: [String] = [
             // A block cursor visually sits ON the previous character, which
@@ -151,11 +167,9 @@ extension Ghostty {
             // Conterm's own pane bed, so a live surface is visibly distinct
             // from the app background behind it — which also means a black
             // rectangle unambiguously indicates a renderer that never drew.
-            "background = 0d0e13",
-            "foreground = f4f2ec",
+            "clipboard-read = deny",
             // The cursor is the first thing a working terminal shows, before
             // any output arrives at all.
-            "cursor-color = 73d9ff",
             // Room at the rounded corner so text isn't flush with it.
             "window-padding-x = 6",
             "window-padding-y = 4",

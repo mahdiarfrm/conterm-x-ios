@@ -79,13 +79,13 @@ actor SSHConnection {
     /// Fired when the connection itself goes away, as opposed to one channel.
     var onClosed: (@Sendable (String?) -> Void)?
 
-    private let log = Logger(subsystem: "dev.conterm.ios", category: "ssh")
+    private let log = Logger(subsystem: "app.conterm-x.ios", category: "ssh")
 
     /// Concurrent so two hosts don't wait on each other's socket.
     private static let pollQueue = DispatchQueue(
-        label: "dev.conterm.ssh.poll", attributes: .concurrent)
+        label: "app.conterm-x.ssh.poll", attributes: .concurrent)
     private static let blockingQueue = DispatchQueue(
-        label: "dev.conterm.ssh.blocking", attributes: .concurrent)
+        label: "app.conterm-x.ssh.blocking", attributes: .concurrent)
 
     private static let libraryReady: Bool = { libssh2_init(0) == 0 }()
 
@@ -513,6 +513,9 @@ actor SSHConnection {
         // between a keystroke echoing immediately and echoing eventually.
         wake()
     }
+
+    /// Bytes given to `write` that have not gone out yet.
+    func pending(on id: SSHChannelID) -> Int { channels[id]?.outbound.count ?? 0 }
 
     func resize(columns: Int, rows: Int, on id: SSHChannelID) {
         guard let chan = channels[id] else { return }

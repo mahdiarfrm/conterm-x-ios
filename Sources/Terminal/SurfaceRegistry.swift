@@ -57,6 +57,10 @@ final class SurfaceRegistry: @unchecked Sendable {
         _ = lock.withLock { $0.removeValue(forKey: k) }
     }
 
+    @MainActor var all: [ghostty_surface_t] {
+        lock.withLock { $0.values.compactMap(\.controller) }.compactMap(\.handle)
+    }
+
     private func controller(for handle: ghostty_surface_t) -> SurfaceController? {
         let k = Self.key(handle)
         return lock.withLock { $0[k]?.controller }

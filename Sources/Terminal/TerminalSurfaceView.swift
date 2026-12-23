@@ -95,7 +95,16 @@ final class TerminalSurfaceView: UIView {
     /// Modifier keys latched by the accessory bar. A phone keyboard has no
     /// Ctrl, so the accessory row provides one and it applies to exactly the
     /// next keystroke — the behaviour people expect from a sticky modifier.
-    var stickyModifiers: ghostty_input_mods_e = GHOSTTY_MODS_NONE
+    var stickyModifiers: ghostty_input_mods_e = GHOSTTY_MODS_NONE {
+        didSet { if stickyModifiers != oldValue { onSticky?(stickyModifiers) } }
+    }
+    /// The key row shows which modifiers are waiting for a key.
+    var onSticky: ((ghostty_input_mods_e) -> Void)?
+    func clearSticky() { stickyModifiers = GHOSTTY_MODS_NONE }
+    /// Swiped sideways: 1 for the next pane, -1 for the one before.
+    var onSwipe: ((Int) -> Void)?
+    /// The pane was tapped, or a keyboard's key went to it.
+    var onFocus: (() -> Void)?
 
     private var keyboardHeight: CGFloat = 0
     // nonisolated(unsafe): deinit runs outside the actor and must invalidate
@@ -116,7 +125,7 @@ final class TerminalSurfaceView: UIView {
     /// derived from the width instead, and clamped to what stays legible.
     static func defaultFontSize(forWidth width: CGFloat) -> Float {
         guard width > 0 else { return 11 }
-        let target = CGFloat(Preferences.shared.terminalColumns)
+        let target = CGFloat(TextSize.columns(forWidth: width))
         let size = width / (target * cellWidthRatio)
         return Float(min(max(size, 6), 20))
     }
@@ -126,7 +135,7 @@ final class TerminalSurfaceView: UIView {
         // first layout pass, a moment later.
         super.init(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
 
-        backgroundColor = UIColor(Theme.paneTile)
+        backgroundColor = .terminal
         isOpaque = true
         clipsToBounds = true
         contentScaleFactor = UIScreen.main.scale
@@ -157,6 +166,14 @@ final class TerminalSurfaceView: UIView {
         // selection drag scrolls the viewport out from under itself.
         pan.require(toFail: press)
         addGestureRecognizer(press)
+
+        for (direction, by) in [(UISwipeGestureRecognizer.Direction.left, 1), (.right, -1)] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: by == 1 ? #selector(swipedLeft) : #selector(swipedRight))
+            swipe.direction = direction
+            // Up and down scrolls, so a pan is only for what isn't a swipe.
+            pan.require(toFail: swipe)
+            addGestureRecognizer(swipe)
+        }
 
         addInteraction(editMenu)
 
@@ -256,7 +273,11 @@ final class TerminalSurfaceView: UIView {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    @objc private func swipedLeft() { MainActor.assumeIsolated { onSwipe?(1) } }
+    @objc private func swipedRight() { MainActor.assumeIsolated { onSwipe?(-1) } }
+
     @objc private func handleTap() {
+        MainActor.assumeIsolated { onFocus?() }
         // A tap on a highlighted terminal means "done with that", the way it
         // does in every other iOS text view. Only then does it mean "type".
         if controller?.hasSelection == true {
@@ -285,7 +306,7 @@ final class TerminalSurfaceView: UIView {
                 dismissKeyboard()
                 selectionAnchor = point
                 controller?.beginSelection(at: point)
-                SoundEffects.shared.tap(.click, haptic: .light)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             case .changed:
                 controller?.extendSelection(to: point)
             case .ended:
@@ -317,7 +338,7 @@ final class TerminalSurfaceView: UIView {
     func pasteFromPasteboard() {
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
         controller?.paste(text)
-        SoundEffects.shared.tap(.click, haptic: .light)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     /// Copy the selection and drop the highlight, which is what finishing the
@@ -327,7 +348,7 @@ final class TerminalSurfaceView: UIView {
         guard let text = controller?.selectedText, !text.isEmpty else { return false }
         UIPasteboard.general.string = text
         controller?.clearSelection()
-        SoundEffects.shared.tap(.click, haptic: .light)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
     }
 

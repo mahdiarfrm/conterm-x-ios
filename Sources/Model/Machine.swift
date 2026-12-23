@@ -1,0 +1,62 @@
+import Foundation
+
+/// How a machine is reached over ssh. Its secret is in the Keychain.
+struct SSHLogin: Codable, Hashable, Sendable, Identifiable {
+    enum Auth: String, Codable, Sendable { case password, privateKey }
+    var id = UUID()
+    var hostname = ""
+    var port = 22
+    var username = ""
+    var auth = Auth.password
+    var keyID: UUID?
+    var address: HostAddress { .init(hostname: hostname, port: port, username: username, credentialID: id) }
+}
+
+struct HostAddress: Hashable, Sendable {
+    var hostname: String
+    var port: Int = 22
+    var username: String
+    /// Identifies the stored key or password.
+    var credentialID: UUID?
+    var target: String { "\(username)@\(hostname)" }
+}
+
+/// A machine whose sessions are shown here.
+struct Machine: Codable, Hashable, Sendable, Identifiable {
+    enum Way: Codable, Hashable, Sendable {
+        case tailscale(name: String, port: UInt16)
+        case ssh(SSHLogin)
+    }
+    var id = UUID()
+    var name: String
+    var way: Way
+
+    func open() async throws -> CxChannel {
+        switch way {
+        case .tailscale(let name, let port): try await CxChannel.open(TCPLink.open(host: name, port: port))
+        case .ssh(let login): try await CxChannel.open(SSHLink.open(login))
+        }
+    }
+
+    var detail: String {
+        switch way {
+        case .tailscale(let name, _): "Tailscale, \(name)"
+        case .ssh(let l): "SSH, \(l.address.target)"
+        }
+    }
+
+    /// `name`, `name:port`, or `ts://name` as the Mac shows it.
+    static func tailscale(_ typed: String) -> Way? {
+        var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.lowercased().hasPrefix("ts://") { s = String(s.dropFirst(5)) }
+        var port = TCPLink.port
+        let parts = s.split(separator: ":", omittingEmptySubsequences: false)
+        // More colons are an IPv6 address.
+        if parts.count == 2 {
+            guard let p = UInt16(parts[1]), p > 0 else { return nil }
+            s = String(parts[0]); port = p
+        }
+        guard !s.isEmpty, !s.contains(where: { $0.isWhitespace || $0 == "/" || $0 == "@" }) else { return nil }
+        return .tailscale(name: s, port: port)
+    }
+}

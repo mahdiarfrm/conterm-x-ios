@@ -16,7 +16,7 @@ import LocalAuthentication
 struct KeyStore {
     static let shared = KeyStore()
 
-    private let service = "dev.conterm.ios.ssh"
+    private let service = "app.conterm-x.ios.ssh"
 
     enum Kind: String {
         case password
@@ -86,7 +86,7 @@ struct KeyStore {
 
     /// Build the credentials for a connection, reading whatever the host's
     /// auth method needs out of the Keychain.
-    func credentials(for host: Host) -> SSHCredentials? {
+    func credentials(for host: SSHLogin) -> SSHCredentials? {
         switch host.auth {
         case .password:
             guard let password = get(for: host.id, kind: .password) else { return nil }
@@ -108,7 +108,7 @@ struct KeyStore {
         }
     }
 
-    func hasSecret(for host: Host) -> Bool {
+    func hasSecret(for host: SSHLogin) -> Bool {
         switch host.auth {
         case .password: return get(for: host.id, kind: .password) != nil
         case .privateKey:
