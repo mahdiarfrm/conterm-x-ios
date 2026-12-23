@@ -78,13 +78,18 @@ struct SessionPill: View {
         }
         .buttonStyle(Pressed())
         .accessibilityLabel("\(model.name), \(note ?? "")")
+        .accessibilityValue(group == .idle ? Text(verbatim: "") : Text(group.title))
         .accessibilityHint(isOpen ? "Closes the terminals and actions" : "Shows the terminals and actions")
     }
 
     private var isLoading: Bool { switch pane?.state { case .connecting where pane?.drawn == true, .lost where pane?.drawn == true: true; default: false } }
+    private var hasEnded: Bool { if case .ended = pane?.state { true } else { false } }
     @ViewBuilder private var state: some View {
-        if isLoading { DotMark(size: 24, form: .connecting).transition(.opacity) }
-        else if case .ended = pane?.state { Image(systemName: "stop.circle").foregroundStyle(Color.detail) }
+        if isLoading || (group == .working && !hasEnded) {
+            // One mark for both: the sphere of an agent at work becomes the X
+            // when the connection is lost, and is a sphere again after it.
+            DotMark(size: 26, form: isLoading ? .connecting : .sphere).transition(.opacity)
+        } else if case .ended = pane?.state { Image(systemName: "stop.circle").foregroundStyle(Color.detail) }
         else if group != .idle { StateMark(group: group).transition(.opacity) }
     }
 

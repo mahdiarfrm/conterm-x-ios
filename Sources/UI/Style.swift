@@ -186,7 +186,8 @@ struct Arriving: ViewModifier {
 /// A symbol in the middle of a round glass button.
 struct RoundFace: View {
     let symbol: String
-    var body: some View { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(.circle) }
+    var font = Font.body.weight(.semibold)
+    var body: some View { Image(systemName: symbol).font(font).frame(width: 44, height: 44).contentShape(.circle) }
 }
 
 /// In the middle of a screen with nothing on it.

@@ -13,6 +13,7 @@ struct Said {
     var first: Cx.PaneInfo? { panes.first { $0.agent == item.session.agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
     /// Each of its terminals, when there are several.
     var others: [Cx.PaneInfo] { panes.count > 1 ? panes : [] }
+    var isWorking: Bool { Fleet.Group(item.session.agent) == .working }
     var changed: Double? { panes.compactMap(\.changed).max() }
     private var failed: Bool { panes.contains { $0.running != true && ($0.exitCode ?? 0) != 0 } }
     /// A failed command first, then what was printed last. An older server
@@ -63,7 +64,7 @@ struct SessionRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
                     Spacer(minLength: 0)
-                    Age(since: said.changed)
+                    if said.isWorking { Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail) } else { Age(since: said.changed) }
                 }
                 if let p = said.place { Text(p).font(.footnote).foregroundStyle(Color.detail) }
                 if let l = said.last { l.font(.caption.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
@@ -85,12 +86,12 @@ struct TerminalChips: View {
             HStack(spacing: 6) {
                 ForEach(panes, id: \.id) { p in
                     Button { open(p.id) } label: {
-                        HStack(spacing: 2) {
-                            PaneMark(info: p).scaleEffect(0.8)
+                        HStack(spacing: 5) {
+                            PaneMark(info: p, isSmall: true)
                             Text(Program.title(p) ?? String(localized: "Terminal")).font(.caption.weight(.medium)).lineLimit(1).frame(maxWidth: 130).fixedSize()
                         }
                         .foregroundStyle(Color.text)
-                        .padding(.leading, 4).padding(.trailing, 10).frame(height: 30)
+                        .padding(.leading, 7).padding(.trailing, 11).frame(height: 30)
                         .background(Color.text.opacity(0.09), in: .capsule)
                         // Easier to hit than it looks.
                         .padding(.vertical, 5).contentShape(.rect)

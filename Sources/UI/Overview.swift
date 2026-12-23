@@ -7,6 +7,8 @@ struct Overview: View {
     let session: SessionModel
     let pick: (SessionRef, String) -> Void
     let close: () -> Void
+    let frames: CardFrames
+    static let space = "overview"
 
     struct Part: Identifiable {
         var id: String
@@ -20,6 +22,25 @@ struct Overview: View {
     struct Cell: Identifiable { var id: String, title: String }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            list.onAppear { if let p = session.pane { scroll.scrollTo(p) } }
+        }
+        .scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text("Terminals").font(.title2.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: close) { RoundFace(symbol: "xmark") }.buttonStyle(Pressed(depth: 0.9))
+                    .glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, Grid.margin).padding(.vertical, 2)
+        }
+        .coordinateSpace(.named(Self.space))
+        .background { Ground() }
+        .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Self.parts(session, fleet)) { p in
@@ -35,8 +56,8 @@ struct Overview: View {
                         LazyVGrid(columns: [.init(.adaptive(minimum: 150, maximum: 260), spacing: 12, alignment: .top)], spacing: 16) {
                             ForEach(p.cells) { c in
                                 let here = p.ref == session.ref && c.id == session.pane
-                                Button { pick(p.ref, c.id) } label: { PaneCard(machine: m, cell: c, isHere: here) }
-                                    .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : [])
+                                Button { pick(p.ref, c.id) } label: { PaneCard(machine: m, cell: c, isHere: here, frames: frames) }
+                                    .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : []).id(c.id)
                             }
                         }
                         .padding(.top, 10)
@@ -45,18 +66,6 @@ struct Overview: View {
             }
             .padding(.horizontal, Grid.margin).padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Text("Terminals").font(.title2.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button(action: close) { RoundFace(symbol: "xmark") }.buttonStyle(Pressed(depth: 0.9))
-                    .glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, Grid.margin).padding(.vertical, 2)
-        }
-        .background { Ground() }
-        .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
     }
 
     static func parts(_ s: SessionModel, _ fleet: Fleet) -> [Part] {
@@ -91,10 +100,56 @@ struct Overview: View {
     }
 }
 
+/// Where the pictures are, for a terminal to shrink into and grow out of.
+@MainActor
+final class CardFrames {
+    private var all: [String: CGRect] = [:]
+    subscript(_ pane: String) -> CGRect? { get { all[pane] } set { all[pane] = newValue } }
+}
+
+/// A terminal between its picture in the overview and the whole screen.
+struct Zooming: ViewModifier, @preconcurrency Animatable {
+    let card: CGRect?
+    /// 0 is in the card, 1 is the screen.
+    var open: Double
+    /// What is over the terminal's first line, and not in the picture.
+    let top: Double
+    let still: Bool
+    var animatableData: Double { get { open } set { open = newValue } }
+
+    func body(content: Content) -> some View {
+        GeometryReader { g in
+            let safe = g.safeAreaInsets
+            let whole = CGRect(x: -safe.leading, y: -safe.top, width: g.size.width + safe.leading + safe.trailing, height: g.size.height + safe.top + safe.bottom)
+            // One that has scrolled away is met in the middle.
+            let from = card.flatMap { $0.intersects(whole) ? $0 : nil } ?? whole.insetBy(dx: whole.width * 0.25, dy: whole.height * 0.35)
+            let p = still ? 1 : open
+            let r = CGRect(x: from.minX + (whole.minX - from.minX) * p, y: from.minY + (whole.minY - from.minY) * p,
+                           width: max(1, from.width + (whole.width - from.width) * p), height: max(1, from.height + (whole.height - from.height) * p))
+            let small = r.width / whole.width, first = top + (-safe.top - top) * p
+            content
+                .scaleEffect(small, anchor: .topLeading)
+                .offset(x: r.minX + safe.leading * small, y: r.minY - first * small)
+                .mask {
+                    RoundedRectangle(cornerRadius: p > 0.995 ? 0 : Grid.corner + 26 * max(0, p), style: .continuous)
+                        .frame(width: r.width, height: r.height).position(x: r.midX + safe.leading, y: r.midY + safe.top).ignoresSafeArea()
+                }
+                // Black grows over black: its edge tells it apart until it is there.
+                .overlay {
+                    RoundedRectangle(cornerRadius: Grid.corner + 26 * max(0, p), style: .continuous).strokeBorder(Color.text.opacity(0.22 * min(1, max(0, 1 - p) * 8)), lineWidth: 1)
+                        .frame(width: r.width, height: r.height).position(x: r.midX + safe.leading, y: r.midY + safe.top).ignoresSafeArea().allowsHitTesting(false)
+                }
+                // The last of it is the picture.
+                .opacity(min(1, max(0, still ? open : open * 6)))
+        }
+    }
+}
+
 private struct PaneCard: View {
     let machine: MachineModel
     let cell: Overview.Cell
     let isHere: Bool
+    let frames: CardFrames
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Grid.corner, style: .continuous)
         VStack(spacing: 6) {
@@ -102,6 +157,7 @@ private struct PaneCard: View {
                 .frame(height: 176).frame(maxWidth: .infinity)
                 .background(Color(uiColor: .terminal), in: shape).clipShape(shape)
                 .overlay { shape.strokeBorder(Color.text.opacity(isHere ? 0.9 : 0.14), lineWidth: isHere ? 2 : 0.5) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Overview.space)) } action: { frames[cell.id] = $0 }
             HStack(spacing: 4) {
                 PaneMark(info: machine.panes[cell.id])
                 Text(cell.title).font(.footnote.weight(isHere ? .semibold : .regular)).lineLimit(1)

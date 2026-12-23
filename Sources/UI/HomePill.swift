@@ -53,8 +53,9 @@ struct HomePill: View {
     }
 
     private var face: some View {
-        Label("New Session", systemImage: "plus").font(.body.weight(.semibold)).lineLimit(1)
+        Image(systemName: "plus").font(.title3.weight(.semibold))
             .frame(maxWidth: .infinity).frame(height: Grid.bar).contentShape(.capsule)
+            .accessibilityLabel("New Session")
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?.button = $0 }
     }
     @ViewBuilder private var newSession: some View {

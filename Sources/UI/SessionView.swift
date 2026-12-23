@@ -21,7 +21,13 @@ struct SessionView: View {
     @State private var pickingFiles = false
     @State private var uploading: Double?
     @State private var closing: String?
+    /// All terminals are under this one, and whether it is in its card there.
     @State private var overview = false
+    @State private var isSmall = false
+    @State private var frames = CardFrames()
+    @State private var card: CGRect?
+    @State private var place = CGRect.zero
+    @Environment(RowFrames.self) private var rows: RowFrames?
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
@@ -59,10 +65,13 @@ struct SessionView: View {
             #if DEBUG
             .task {
                 for await step in Staging.steps() {
-                    if step == "overview" { showAll(!overview) }
+                    if step == "overview" { showAll(!isSmall) }
                     if step == "compose", let p = model.pane { model.model(p).composing.toggle(); model.model(p).draft = "Use the date picker from the design system, and add a test for it" }
                     if step == "older", let p = model.pane { model.model(p).view.scroll(by: 5000); model.model(p).view.scroll(by: 5000) }
                     if step == "next" { model.step(1) }
+                    if step == "closing" { actions.close() }
+                    if step == "pick", overview, let p = model.order.last { pick(ref, p) }
+                    if step == "other", overview, let i = fleet.items().last(where: { $0.ref != ref }), let p = i.session.panes.first { pick(i.ref, p) }
                 }
             }
             .task { if ProcessInfo.processInfo.environment["CX_STAGE_PANEL"] != nil { try? await Task.sleep(for: .seconds(2)); withAnimation(.spring) { isOpen = true } } }
@@ -73,10 +82,6 @@ struct SessionView: View {
             .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
                 if case .success(let urls) = r { send(urls) }
             }
-            .confirmationDialog("Close this terminal?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
-                                titleVisibility: .visible, presenting: closing) { p in
-                Button("Close Terminal", role: .destructive) { problems.run { try await machine.close(pane: p) } }
-            } message: { _ in Text("What runs in it will stop.") }
             .shows(problems)
             .focusedSceneValue(\.session, .init(
                 tab: { problems.run { try await model.newTab() } },
@@ -85,12 +90,26 @@ struct SessionView: View {
                 close: { closing = model.pane },
                 step: { by in withAnimation(still ? nil : .snappy) { model.step(by) } },
                 compose: { if let p = model.pane { model.model(p).composing.toggle() } },
-                overview: { showAll(!overview) }))
+                overview: { showAll(!isSmall) }))
             .sensoryFeedback(.error, trigger: lost) { _, now in now }
     }
     private var lost: Bool { if let p = model.pane, case .lost = model.model(p).state { true } else { false } }
 
     private var content: some View {
+        ZStack {
+            if overview {
+                Overview(fleet: fleet, session: model, pick: pick, close: { showAll(false) }, frames: frames)
+                    .scaleEffect(isSmall || still ? 1 : 0.94)
+            }
+            screen
+                .background(Color(uiColor: .terminal).ignoresSafeArea())
+                .modifier(Zooming(card: card, open: isSmall ? 0 : 1, top: 52, still: still))
+                .allowsHitTesting(!isSmall).accessibilityHidden(overview)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place = $0 }
+    }
+
+    private var screen: some View {
         terminal
             // The terminal keeps clear of both pills, so nothing typed is ever
             // under one. Open, the upper one lies over it.
@@ -99,23 +118,47 @@ struct SessionView: View {
             .overlay(alignment: .top) {
                 SessionPill(model: model, machine: machine, uploading: uploading, showsBack: showsBack, backSymbol: width == .regular ? "sidebar.left" : "chevron.backward",
                             back: back, actions: actions, isOpen: $isOpen)
+                    .background(alignment: .top) {
+                        // It points at what it is declared on: the name, closed,
+                        // whose own frame is still that of the open panel.
+                        Color.clear.frame(width: 200, height: 44)
+                        .confirmationDialog("Close this terminal?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+                                            titleVisibility: .visible, presenting: closing) { p in
+                            Button("Close Terminal", role: .destructive) { problems.run { try await machine.close(pane: p) } }
+                        } message: { _ in Text("What runs in it will stop.") }
+                    }
                     .padding(.top, 2)
             }
-            .accessibilityHidden(overview)
-            .overlay {
-                if overview {
-                    Overview(fleet: fleet, session: model, pick: pick) { showAll(false) }
-                        .transition(still ? .opacity : .scale(scale: 1.06).combined(with: .opacity))
-                }
-            }
     }
+
+    private var zoom: Animation { still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.12) }
     private func showAll(_ on: Bool) {
-        if on { model.pane.map(model.model)?.view.dismissKeyboard() }
-        withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.38, bounce: 0.1)) { overview = on; if on { isOpen = false } }
+        guard on != isSmall else { return }
+        if on {
+            model.pane.map(model.model)?.view.dismissKeyboard()
+            shut()
+            overview = true
+            Task {
+                // The cards have to be in their places first.
+                try? await Task.sleep(for: .milliseconds(50))
+                card = model.pane.flatMap { frames[$0] }
+                withAnimation(zoom) { isSmall = true }
+            }
+        } else {
+            card = model.pane.flatMap { frames[$0] }
+            withAnimation(zoom, completionCriteria: .logicallyComplete) { isSmall = false } completion: { if !isSmall { overview = false } }
+        }
     }
     private func pick(_ r: SessionRef, _ pane: String) {
-        showAll(false)
-        if r == ref { model.pane = pane } else { fleet[r.machine]?.go(to: pane, in: r.session); selected = r }
+        guard r == ref else {
+            fleet[r.machine]?.go(to: pane, in: r.session)
+            rows?.card = frames[pane]?.offsetBy(dx: place.minX, dy: place.minY)
+            selected = r
+            return
+        }
+        model.pane = pane
+        // The terminal is in place first, then it grows.
+        Task { showAll(false) }
     }
     private func shut() { withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.18)) { isOpen = false } }
 

@@ -34,7 +34,7 @@ struct DotFieldView: View {
     /// Slow forms and small marks need fewer frames; nil is every one.
     private var step: Double? {
         if calm { return 1 / 20 }
-        if form == .sphere || form == .lost { return 1 / 24 }
+        if form == .sphere || form == .lost { return 1 / 30 }
         if power.isLow { return 1 / 30 }
         return side < 110 || (form == .connected && landing.isEmpty) ? 1 / 60 : nil
     }

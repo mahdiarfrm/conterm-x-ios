@@ -27,6 +27,10 @@ struct MachineList: View {
                         .lineLimit(1)
                 }
                 .tint(.primary)
+                .confirmationDialog("Remove this machine?", isPresented: Binding(get: { removing?.id == m.id }, set: { if !$0 { removing = nil } }),
+                                    titleVisibility: .visible, presenting: removing) { m in
+                    Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
+                } message: { _ in Text("Its sessions keep running there.") }
                 .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
                 .contextMenu {
                     Button("Edit", systemImage: "pencil") { editing = m.machine }
@@ -53,10 +57,6 @@ struct MachineList: View {
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("Add", systemImage: "plus") { adding = true } } }
         .sheet(item: $editing) { MachineEditor(machine: $0, fleet: fleet) }
         .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet) }
-        .confirmationDialog("Remove this machine?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { m in
-            Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
-        } message: { _ in Text("Its sessions keep running there.") }
     }
     @ViewBuilder private func mark(_ m: MachineModel) -> some View {
         switch m.state {

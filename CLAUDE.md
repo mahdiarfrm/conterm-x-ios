@@ -18,7 +18,7 @@
 ## Design
 - Native controls and Liquid Glass; continuous corners, concentric with their container.
 - Monochrome, the logo and agents' marks included; colour is for status.
-- The dot X is for loading only.
+- The dot X is for loading only, and the dot sphere for an agent at work, in the title of its terminal.
 - As a title, the name is always the text logo artwork, not typeset text.
 - Every animation can be interrupted, stops when hidden and respects Reduce Motion.
 

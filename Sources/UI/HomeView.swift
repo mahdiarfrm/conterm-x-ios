@@ -15,6 +15,8 @@ struct RootView: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     /// The one on the screen of a phone, which stays while it closes.
     @State private var opened: Opened?
+    /// Under it, the one whose overview it was chosen in, while it grows.
+    @State private var under: Opened?
     @State private var full = false
     @State private var pulled = 0.0
     @State private var bottom: CGFloat = 0
@@ -35,11 +37,14 @@ struct RootView: View {
             HomeView(fleet: fleet, selected: $selected)
                 .scaleEffect(still ? 1 : 1 - 0.06 * shown)
                 .accessibilityHidden(full)
-            if let opened, let m = fleet[opened.ref.machine] {
-                SessionView(ref: opened.ref, machine: m, app: app, fleet: fleet, selected: $selected) { selected = nil }
-                    .modifier(Growing(row: opened.row, open: shown, pulled: pulled, still: still))
-                    .overlay(alignment: .leading) { edge }
-                    .id(opened.ref)
+            ForEach([under, opened].compactMap(\.self), id: \.ref) { o in
+                let isTop = o.ref == opened?.ref
+                if let m = fleet[o.ref.machine] {
+                    SessionView(ref: o.ref, machine: m, app: app, fleet: fleet, selected: $selected) { selected = nil }
+                        .modifier(Growing(row: o.row, open: isTop ? shown : 1, pulled: isTop ? pulled : 0, still: still))
+                        .overlay(alignment: .leading) { if isTop { edge } }
+                        .allowsHitTesting(isTop).accessibilityHidden(!isTop)
+                }
             }
         }
         .environment(rows)
@@ -61,15 +66,19 @@ struct RootView: View {
     private var spring: Animation { still ? .easeInOut(duration: 0.25) : .spring(duration: 0.46, bounce: 0.12) }
     private func open(_ ref: SessionRef) {
         guard opened?.ref != ref else { return withAnimation(spring) { full = true } }
+        let card = rows.card
+        rows.card = nil
+        under = card == nil ? nil : opened
         // A new session has no row yet and comes out of its button.
-        opened = .init(ref: ref, row: rows[ref] ?? (rows.isNew == ref ? rows.button : nil))
+        opened = .init(ref: ref, row: card ?? rows[ref] ?? (rows.isNew == ref ? rows.button : nil))
         full = false
         // Placed in its row first, then it grows.
-        Task { withAnimation(spring) { full = true } }
+        Task { withAnimation(spring, completionCriteria: .logicallyComplete) { full = true } completion: { if opened?.ref == ref { under = nil } } }
     }
     private func close() {
         guard let o = opened else { return }
         opened?.row = rows[o.ref]
+        under = nil
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(spring, completionCriteria: .logicallyComplete) { full = false; pulled = 0 } completion: { if !full, selected == nil { opened = nil } }
     }
@@ -138,6 +147,7 @@ struct RootView: View {
                     .transition(still ? .opacity : .scale(scale: 1.15).combined(with: .opacity))
             }
         }
+        .overlay { if splashing { Splash { splashing = false } } }
         .task {
             #if DEBUG
             if let w = Staging.welcome { welcome = await w(fleet); return }
@@ -148,7 +158,6 @@ struct RootView: View {
         .onChange(of: phase, initial: true) { _, p in
             // A glance at another app is not leaving; the background is.
             if p == .active { Watcher.shared.cameBack() } else if p == .background { Watcher.shared.left() }
-        .overlay { if splashing { Splash { splashing = false } } }
         }
         .onChange(of: scheme, initial: true) { app.setScheme(dark: scheme == .dark) }
         #if DEBUG
@@ -175,6 +184,8 @@ final class RowFrames {
     /// The New Session button, and the session it made last.
     @ObservationIgnored var button: CGRect?
     @ObservationIgnored var isNew: SessionRef?
+    /// The picture that a session was just chosen by, in the overview of another.
+    @ObservationIgnored var card: CGRect?
     subscript(_ r: SessionRef) -> CGRect? { get { all[r] } set { all[r] = newValue } }
 }
 
@@ -202,6 +213,11 @@ private struct Growing: ViewModifier, @preconcurrency Animatable {
                 .mask {
                     RoundedRectangle(cornerRadius: p > 0.995 ? 0 : Grid.corner + 26 * p, style: .continuous)
                         .frame(width: r.width, height: max(1, r.height)).position(x: r.midX, y: r.midY).ignoresSafeArea()
+                }
+                // Black grows over black: its edge tells it apart until it is there.
+                .overlay {
+                    RoundedRectangle(cornerRadius: Grid.corner + 26 * p, style: .continuous).strokeBorder(Color.text.opacity(0.22 * min(1, max(0, 1 - p) * 8)), lineWidth: 1)
+                        .frame(width: r.width, height: max(1, r.height)).position(x: r.midX, y: r.midY).ignoresSafeArea().allowsHitTesting(false)
                 }
                 // The last of it is the row itself again.
                 .opacity(min(1, max(0, still ? open : open * 5)))
@@ -259,16 +275,9 @@ struct HomeView: View {
                 Button("Rename") { let new = name; problems.run { try await fleet[i.machine]?.rename(i.session.id, to: new) } }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("End this session?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
-                                titleVisibility: .visible, presenting: ending) { i in
-                Button("End Session", role: .destructive) {
-                    if selected == i.ref { selected = nil }
-                    problems.run { try await fleet[i.machine]?.end(i.session.id) }
-                }
-            } message: { i in
-                let n = i.session.panes.count
-                Text("“\(fleet[i.machine]?.name(of: i.session) ?? i.session.name)” and what runs in its \(n == 1 ? "shell" : "\(n) shells") will stop.")
-            }
+            #if DEBUG
+            .task { for await step in Staging.steps() where step == "ending" { ending = fleet.items().last } }
+            #endif
             .sheet(item: $replying) { ReplyView(name: $0.name, model: $0.model, pane: $0.id) }
             .shows(problems)
             .sensoryFeedback(.warning, trigger: fleet.items().count { Fleet.Group($0.session.agent) == .waiting }) { $1 > $0 }
@@ -393,7 +402,7 @@ struct HomeView: View {
     private var bar: some View {
         HStack(spacing: 8) {
             MachineStrip(fleet: fleet, only: $only)
-            Button { sheet = .settings } label: { RoundFace(symbol: "slider.horizontal.3") }
+            Button { sheet = .settings } label: { RoundFace(symbol: "gear", font: .title2) }
                 .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Settings")
             if let hide {
                 Button(action: hide) { RoundFace(symbol: "sidebar.left") }
@@ -435,6 +444,17 @@ struct HomeView: View {
         }
             .modifier(CardRow(isFirst: isFirst, isLast: isLast, isSelected: isAside && selected == item.ref))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?[item.ref] = $0 }
+            // On the row, which it points at.
+            .confirmationDialog("End this session?", isPresented: Binding(get: { ending?.ref == item.ref }, set: { if !$0 { ending = nil } }),
+                                titleVisibility: .visible, presenting: ending) { i in
+                Button("End Session", role: .destructive) {
+                    if selected == i.ref { selected = nil }
+                    problems.run { try await fleet[i.machine]?.end(i.session.id) }
+                }
+            } message: { i in
+                let n = i.session.panes.count
+                Text("“\(fleet[i.machine]?.name(of: i.session) ?? i.session.name)” and what runs in its \(n == 1 ? "shell" : "\(n) shells") will stop.")
+            }
             .swipeActions(edge: .trailing) {
                 Button("End", systemImage: "xmark") { ending = item }.tint(.red)
                 Button("Rename", systemImage: "pencil") { rename(item) }.tint(.gray)
