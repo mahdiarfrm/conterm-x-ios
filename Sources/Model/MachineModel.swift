@@ -29,6 +29,9 @@ final class MachineModel: Identifiable {
     /// The terminal to show when a session is opened next.
     private(set) var wanted: [String: String] = [:]
     func go(to pane: String, in session: String) { wanted[session] = pane }
+    func link(to session: String, pane: String? = nil) -> String {
+        SessionLink(machine: machine.linkName, session: session, pane: pane).text
+    }
     func takeWanted(in session: String) -> String? { wanted.removeValue(forKey: session) }
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var refreshing: Task<Void, Never>?

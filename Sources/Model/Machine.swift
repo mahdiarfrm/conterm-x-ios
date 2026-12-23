@@ -31,6 +31,16 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
     var name: String
     var way: Way
 
+    private var host: String {
+        switch way {
+        case .tailscale(let name, _): name
+        case .ssh(let l): l.hostname
+        }
+    }
+    var linkName: String { host }
+    /// Whether a link is to this one, by its address or the name it was given.
+    func has(_ link: SessionLink) -> Bool { link.isOn(host) || link.machine.caseInsensitiveCompare(name) == .orderedSame }
+
     func open() async throws -> CxChannel {
         switch way {
         case .tailscale(let name, let port):

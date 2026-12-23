@@ -14,6 +14,7 @@ struct RootView: View {
     @State private var isIn = false
     /// From a code that the camera read.
     @State private var link: MachineLink?
+    @State private var lost = Problems()
     @State private var columns = NavigationSplitViewVisibility.automatic
     /// The one on the screen of a phone, which stays while it closes.
     @State private var opened: Opened?
@@ -131,7 +132,8 @@ struct RootView: View {
         }
         .hostKeyQuestion()
         .onOpenURL { u in
-            if let (m, s) = LiveLink.read(u) { Watcher.shared.asked = .init(machine: m, session: s) } else { link = MachineLink(u.absoluteString) }
+            if let (m, s) = LiveLink.read(u) { Watcher.shared.asked = .init(machine: m, session: s) }
+            else if let l = SessionLink(u.absoluteString) { follow(l) } else { link = MachineLink(u.absoluteString) }
         }
         .onChange(of: Watcher.shared.asked, initial: true) { _, r in
             guard let r else { return }
@@ -139,6 +141,7 @@ struct RootView: View {
             if fleet[r.machine] != nil { selected = r }
         }
         .onChange(of: selected, initial: true) { _, r in Watcher.shared.shown = r }
+        .shows(lost)
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
         // It settles from larger: from smaller, its edges would be seen.
@@ -178,6 +181,18 @@ struct RootView: View {
             }
         }
         #endif
+    }
+}
+
+extension RootView {
+    /// Shows what a link names, on a machine that was added before.
+    private func follow(_ l: SessionLink) {
+        guard let m = fleet.machines.first(where: { $0.machine.has(l) }) else {
+            lost.text = "The session is on \(l.machine). Add that machine first."
+            return
+        }
+        if let p = l.pane { m.go(to: p, in: l.session) }
+        Watcher.shared.asked = .init(machine: m.id, session: l.session)
     }
 }
 
@@ -472,6 +487,9 @@ struct HomeView: View {
                 if waits { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) } }
                 Button("Browse Files", systemImage: "folder") { browsing = item }
                 Button("Rename", systemImage: "pencil") { rename(item) }
+                if let m = fleet[item.machine] {
+                    Button("Copy Session Link", systemImage: "link") { UIPasteboard.general.string = m.link(to: item.session.id) }
+                }
                 Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
             } preview: {
                 if let m = fleet[item.machine], let p = m.waiting(in: item.session) ?? item.session.panes.first {

@@ -10,6 +10,16 @@ func check(_ ok: Bool, _ what: String, _ more: @autoclosure () -> String = "") {
     print(ok ? "ok    \(what)" : "FAIL  \(what)  \(more())")
     if !ok { failed += 1 }
 }
+
+do {
+    let id = UUID().uuidString, pane = UUID().uuidString
+    let studio = Machine(name: "Studio", way: .tailscale(name: "studio-cx.t.ts.net", port: 4279))
+    let box = Machine(name: "Work", way: .ssh(SSHLogin(hostname: "10.0.0.7")))
+    let l = SessionLink(machine: "ts://studio", session: id, pane: pane)
+    check(SessionLink(l.text) == l && studio.has(l) && !box.has(l), "a link finds its machine")
+    check(box.has(.init(machine: "10.0.0.7", session: id)) && box.has(.init(machine: "work", session: id)), "a link finds it by address and by name")
+    check(LiveLink.read(URL(string: l.text)!) == nil && SessionLink(LiveLink.url(machine: studio.id, session: id).absoluteString) == nil, "links of the two kinds aren't mixed up")
+}
 @MainActor func until(_ what: String, _ body: () -> Bool) async {
     for _ in 0..<200 { if body() { return check(true, what) }; try? await Task.sleep(for: .milliseconds(50)) }
     check(false, what, "never")
