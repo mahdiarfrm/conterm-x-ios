@@ -1,48 +1,88 @@
-# Conterm X for iPhone and iPad
+<img src="docs/assets/banner.png" alt="Conterm X for iPhone and iPad">
 
-Opens the sessions your machines hold with Conterm X: the same shells and
-agents, from the phone. Forked from
-[conterm-ios](https://github.com/mahdiarfrm/conterm-ios) and made smaller. The
-terminal is Ghostty's.
+Opens the terminals of your computers on an iPhone or iPad. The shells and
+agents run on a Mac or Linux machine with
+[Conterm X](https://github.com/mahdiarfrm/conterm-x) and keep running when you
+leave the app. It is derived from
+[conterm-ios](https://github.com/mahdiarfrm/conterm-ios) and draws with
+[libghostty](https://ghostty.org), the core of Ghostty.
 
-- Sessions of all your machines in one list, those that wait for you first.
-  The list follows what happens, without asking.
-- A session with its tabs and panes. One pane at a time on iPhone, swipe for
-  the next; the splits side by side on iPad.
-- New sessions, tabs and splits. Rename, close, end.
-- A key row with ctrl, alt, esc, tab and arrows, and hardware keyboards.
-- Photos and files: they go to `~/.cache/conterm-x/uploads` on the machine and
-  their paths are typed for you.
+There is no App Store release; [build it](#build) from source. Requires iOS or
+iPadOS 26 or later.
 
-A pane takes the size of its smallest viewer, so leaving one lets go of it.
+| | | | |
+|---|---|---|---|
+| <img src="docs/assets/iphone-welcome.png" alt="Welcome"> | <img src="docs/assets/iphone-home.png" alt="Sessions"> | <img src="docs/assets/iphone-terminal.png" alt="A terminal"> | <img src="docs/assets/iphone-panel.png" alt="The session's terminals and actions"> |
 
-## Reaching a machine
+## Features
 
-**Tailscale.** With the Tailscale app on, add the machine by its name. It has
-to be open to your devices: Settings › Machines in Conterm X on a Mac, or
-`cx tailscale on`. There is no key to set up. Once one is connected, your other
-open machines are offered too.
+- **Sessions.** Those of all your machines in one list, the ones waiting for you
+  first, each with its last line of output and when it printed it.
+- **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits
+  side by side on iPad. Open, split, rename and close from the pill at the top.
+- **Keys.** A row with ctrl, alt, esc, tab and arrows above the keyboard.
+  Hardware keyboards work too.
+- **Photos and files.** They are copied to `~/.cache/conterm-x/uploads` on the
+  machine, and their paths are typed for you.
+- **Light and dark**, with the text size of your choice.
 
-**SSH.** Host, user, and a password or key, which stay in the Keychain. `cx`
-has to be installed there.
+A pane takes the size of its smallest viewer. Leaving it on the phone gives it
+back its size on the computer.
 
-## Building
+<img src="docs/assets/ipad-terminal.png" alt="Sessions beside a terminal on iPad">
 
-Xcode 26 or later. `scripts/build-ghostty.sh` fetches the Zig it needs.
+## Connect a computer
 
-    scripts/build-ghostty.sh
-    scripts/build-libssh2.sh
-    open ContermX.xcodeproj
+Conterm X has to be installed on it.
 
-`scripts/test.sh` runs the tests against a private `cxd` and `sshd`. It needs
-`cx` and `cxd` from conterm-x (`CX_HELPERS`) and no simulator: it builds for Mac
-Catalyst, as `scripts/catalyst.sh app` does for the app itself.
+**Tailscale** is built in. Choose **Sign in with Tailscale**; the Tailscale app
+isn't needed, and no VPN is set up. On the computer, turn on **Open to my devices
+over Tailscale** in Settings → Machines, or run `cx tailscale on`. Your open
+computers then show up in the app. If the Tailscale app is already connected on
+the device, a machine can also be added by its name.
+
+**SSH** takes a host, a user, and a password or key, which stay in the Keychain.
+It can go through the built-in Tailscale as well.
+
+## Build
+
+Needs an Apple silicon Mac with Xcode 26 or later, and
+[conterm-x](https://github.com/mahdiarfrm/conterm-x) in a folder next to this
+one, or named by `CONTERM_X`. The scripts fetch the Zig and Go they need into
+the project folders.
+
+```sh
+scripts/build-ghostty.sh
+scripts/build-libssh2.sh
+scripts/build-tailnet.sh
+open ContermX.xcodeproj
+```
+
+`scripts/ipa.sh` packages an unsigned app into `dist/`, to be signed with an
+account of your own.
+
+## Test
+
+```sh
+scripts/test.sh           # against a private cxd and sshd
+scripts/test-tailnet.sh   # the Tailscale node on a private network; needs Docker
+```
+
+`scripts/test.sh` needs `cx` and `cxd` from conterm-x (`CX_HELPERS`) but no
+simulator: it builds for Mac Catalyst, as `scripts/catalyst.sh app` does for the
+app itself.
 
 ## Layout
 
-    Sources/CxCore     the protocol, copied from conterm-x, and the layout
-    Sources/Link       a connection: TCP or ssh, and the framed channel on it
-    Sources/Model      machines, sessions, panes
-    Sources/Terminal   Ghostty
-    Sources/SSH        libssh2
-    Sources/UI         the screens
+| Path | Holds |
+|---|---|
+| `Sources/CxCore` | The protocol, copied from conterm-x, and the layout |
+| `Sources/Link` | A connection over TCP, SSH or Tailscale, and the framed channel on it |
+| `Sources/Model` | Machines, sessions and panes |
+| `Sources/Terminal` | Ghostty |
+| `Sources/SSH` | libssh2 |
+| `Sources/UI` | The screens |
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE.md](NOTICE.md).
