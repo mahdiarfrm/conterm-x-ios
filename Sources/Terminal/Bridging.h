@@ -18,3 +18,5 @@
 extern int cxnet_start(const char *dir, const char *hostname, const char *control_url);
 extern int cxnet_connect(void);
 extern void cxnet_stop(void);
+// A connection to a paired computer, described in JSON. See Tailnet/pair there.
+extern int cxpair_open(const char *request);

@@ -67,6 +67,7 @@ struct WelcomeView: View {
             Task { try? await Task.sleep(for: .seconds(still ? 0.3 : 1.3)); move { model.signedIn() } }
         }
         .onChange(of: model.page) { titled = true }
+        .sheet(item: $pairing) { PairView(link: $0, fleet: fleet, asks: false) { id in move { model.paired(id) } } }
         .onChange(of: model.scannedMachine?.state == .ready) { _, now in if now, model.page == .connect { move { model.reached() } } }
         #if DEBUG
         .task {
@@ -91,6 +92,8 @@ struct WelcomeView: View {
         }
     }
 
+    @State private var pairing: PairLink?
+
     /// What the thread does on this page.
     private var form: Filament.Form {
         if model.isScanning { return .frame }
@@ -111,6 +114,7 @@ struct WelcomeView: View {
         return { read($0) }
     }
     private func read(_ text: String) {
+        if let l = PairLink(text) { move { model.isScanning = false }; pairing = l; return }
         guard let l = MachineLink(text) else { withAnimation(spring) { other = true }; return }
         move { model.read(l) }
     }

@@ -62,6 +62,8 @@ final class Welcome: Identifiable {
         // Others that are open can still be chosen on their page.
         if tailnet.phase == .running, page != .machines || open.isEmpty { page = open.isEmpty ? .ready : .machines }
     }
+    /// Paired from the scanner; it has answered already.
+    func paired(_ id: UUID) { isScanning = false; scanned = id; page = .ready }
     /// It answered: by the Tailscale app, or since the sign-in.
     func reached() { if page == .connect, scanned != nil { page = .ready } }
 

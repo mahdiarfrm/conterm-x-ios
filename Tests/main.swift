@@ -216,6 +216,7 @@ func names() {
     SSHLines.shared.credentials = { _ in secret }
     SSHLink.command = command
     try await server(.init(.init(name: "ssh", way: .ssh(login))), "ssh")
+    try await pairing(over: .init(name: "ssh", way: .ssh(login)))
 
     // The same sshd, as a machine that only the node can find.
     let f = FakeTailnet(), before = Tailnet.shared

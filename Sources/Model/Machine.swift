@@ -26,6 +26,7 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
     enum Way: Codable, Hashable, Sendable {
         case tailscale(name: String, port: UInt16)
         case ssh(SSHLogin)
+        case paired(PairedComputer)
     }
     var id = UUID()
     var name: String
@@ -35,6 +36,8 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
         switch way {
         case .tailscale(let name, _): name
         case .ssh(let l): l.hostname
+        // The name outlasts an address.
+        case .paired(let p): p.hosts.first { $0.contains(where: \.isLetter) && !$0.contains(":") } ?? name
         }
     }
     var linkName: String { host }
@@ -51,6 +54,7 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
                     throw LinkError("Your sign-in to Tailscale has ended. Sign in again in Settings.")
                 }
             }
+        case .paired(let p): return try await CxChannel.open(Pairing.open(p))
         case .ssh(let login): return try await CxChannel.open(SSHLink.open(login))
         }
     }
@@ -59,6 +63,7 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
         switch way {
         case .tailscale(let name, _): "Tailscale, \(name)"
         case .ssh(let l): "SSH, \(l.address.target)"
+        case .paired(let p): "Paired, \(p.hosts.first ?? "")"
         }
     }
 

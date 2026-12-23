@@ -4,6 +4,7 @@ import SwiftUI
 /// Looks for the code that a computer shows to be added.
 struct ScannerView: View {
     let found: (MachineLink) -> Void
+    let pair: (PairLink) -> Void
     @State private var allowed: Bool?
     @State private var other = false
     @Environment(\.dismiss) private var dismiss
@@ -15,8 +16,7 @@ struct ScannerView: View {
                 switch allowed {
                 case true?:
                     Camera { text in
-                        guard let l = MachineLink(text) else { other = true; return }
-                        found(l)
+                        if let l = MachineLink(text) { found(l) } else if let l = PairLink(text) { pair(l) } else { other = true; return }
                         dismiss()
                     }
                     .ignoresSafeArea()
@@ -31,7 +31,7 @@ struct ScannerView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if allowed == true {
-                    Text(other ? "That isn’t a code from Conterm X." : "On the computer: Settings › Machines › Add to iPhone, or “cx tailscale qr”.")
+                    Text(other ? "That isn’t a code from Conterm X." : "On the computer: Settings › Machines › Add to iPhone, “cx tailscale qr” or, without Tailscale, “cx pair”.")
                         .font(.subheadline).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 12)
                         .glassEffect(.regular, in: .rect(cornerRadius: Grid.corner)).padding(Grid.margin)
                 }

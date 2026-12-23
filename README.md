@@ -79,6 +79,11 @@ the device, a machine can also be added by its name.
 `cx tailscale qr` on the computer shows a code; **Scan a Code**, at the
 first launch or under Machines, adds the machine from it. The code holds a name and an address, no password.
 
+**Pairing** needs no Tailscale. Run `cx pair` in a terminal on the computer,
+scan its code the same way, and compare the six digits both then show. It works
+on the same network, or at an address given with `cx pair --host`. The device's
+key stays in its Keychain, and `cx devices` on the computer lists or removes it.
+
 **SSH** takes a host, a user, and a password or key, which stay in the Keychain.
 It can go through the built-in Tailscale as well.
 
@@ -115,7 +120,7 @@ app itself.
 | Path | Holds |
 |---|---|
 | `Sources/CxCore` | The protocol, copied from conterm-x, and the layout |
-| `Sources/Link` | A connection over TCP, SSH or Tailscale, and the framed channel on it |
+| `Sources/Link` | A connection over TCP, SSH, Tailscale or a pairing, and the framed channel on it |
 | `Sources/Model` | Machines, sessions and panes |
 | `Sources/Terminal` | Ghostty |
 | `Sources/SSH` | libssh2 |

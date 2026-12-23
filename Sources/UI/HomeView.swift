@@ -15,6 +15,7 @@ struct RootView: View {
     /// From a code that the camera read.
     @State private var link: MachineLink?
     @State private var lost = Problems()
+    @State private var pairing: PairLink?
     @State private var columns = NavigationSplitViewVisibility.automatic
     /// The one on the screen of a phone, which stays while it closes.
     @State private var opened: Opened?
@@ -133,7 +134,8 @@ struct RootView: View {
         .hostKeyQuestion()
         .onOpenURL { u in
             if let (m, s) = LiveLink.read(u) { Watcher.shared.asked = .init(machine: m, session: s) }
-            else if let l = SessionLink(u.absoluteString) { follow(l) } else { link = MachineLink(u.absoluteString) }
+            else if let l = SessionLink(u.absoluteString) { follow(l) }
+            else if let l = PairLink(u.absoluteString) { pairing = l } else { link = MachineLink(u.absoluteString) }
         }
         .onChange(of: Watcher.shared.asked, initial: true) { _, r in
             guard let r else { return }
@@ -142,6 +144,7 @@ struct RootView: View {
         }
         .onChange(of: selected, initial: true) { _, r in Watcher.shared.shown = r }
         .shows(lost)
+        .sheet(item: $pairing) { PairView(link: $0, fleet: fleet) }
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
         // It settles from larger: from smaller, its edges would be seen.

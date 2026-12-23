@@ -145,4 +145,5 @@ let fake: FakeTailnet = {
 }
 @_cdecl("cxnet_connect") func fakeConnect() -> Int32 { fake.connect() }
 @_cdecl("cxnet_stop") func fakeStop() { fake.stop() }
+@_cdecl("cxpair_open") func fakePair(_ request: UnsafePointer<CChar>) -> Int32 { -1 }
 #endif

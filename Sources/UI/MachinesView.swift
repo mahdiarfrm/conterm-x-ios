@@ -124,6 +124,8 @@ struct MachineEditor: View {
     @State private var problem: String?
     @State private var importing = false
     @State private var scanning = false
+    @State private var scanned: PairLink?
+    @State private var pairing: PairLink?
     @State private var isKnown = false
     @State private var copied = false
     @State private var keys = KeyLibrary.shared
@@ -134,14 +136,16 @@ struct MachineEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("Connect over", selection: $way) { Text("Tailscale").tag(0); Text("SSH").tag(1) }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear).listRowInsets(.init())
+                if way != 2 {
+                    Section {
+                        Picker("Connect over", selection: $way) { Text("Tailscale").tag(0); Text("SSH").tag(1) }
+                            .pickerStyle(.segmented)
+                            .listRowBackground(Color.clear).listRowInsets(.init())
+                    }
                 }
                 if way == 0, machine == nil || tailnet.phase == .expired { TailscaleSignIn(tailnet: tailnet) }
                 if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
-                Group { if way == 0 { tailscale } else { overSSH } }.listRowBackground(RowFill())
+                Group { if way == 0 { tailscale } else if way == 1 { overSSH } else { overPairing } }.listRowBackground(RowFill())
                 if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name").modifier(Headed()) }.listRowBackground(RowFill()) }
                 if isKnown { Section { Text("This machine is in your list already.").foregroundStyle(Color.detail) }.listRowBackground(RowFill()) }
                 if let problem {
@@ -170,7 +174,9 @@ struct MachineEditor: View {
             .onAppear(perform: fill)
             .onChange(of: way) { problem = nil; isKnown = false }
             .onChange(of: typed) { isKnown = false }
-            .sheet(isPresented: $scanning) { ScannerView(found: take) }
+            // One sheet has to be gone before the next can come.
+            .sheet(isPresented: $scanning, onDismiss: { pairing = scanned; scanned = nil }) { ScannerView(found: take) { scanned = $0 } }
+            .sheet(item: $pairing) { PairView(link: $0, fleet: fleet, asks: false) { _ in saved(); dismiss() } }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in if case .success(let u) = r { importKey(u) } }
         }
     }
@@ -182,6 +188,14 @@ struct MachineEditor: View {
         } header: { if machine == nil { Text("By Name").modifier(Headed()) } } footer: {
             if tailnet.phase == .off { Text("With the Tailscale app on, here and on that machine.\n\(Text(OfferedMachines.how))") }
             else if tailnet.phase == .running, !fleet.offered.isEmpty { Text(OfferedMachines.how) }
+        }
+    }
+
+    @ViewBuilder private var overPairing: some View {
+        if case .paired(let p) = machine?.way {
+            Section { ForEach(p.hosts, id: \.self) { Text($0) } } header: { Text("Addresses").modifier(Headed()) } footer: {
+                Text("Paired with this device. If its address has changed, pair it again with “cx pair”.")
+            }
         }
     }
 
@@ -216,12 +230,13 @@ struct MachineEditor: View {
     }
 
     private var suggested: String {
-        way == 0 ? typed.replacingOccurrences(of: "ts://", with: "").split(separator: ".").first.map(String.init) ?? "" : login.hostname
+        way == 2 ? machine?.name ?? "" : way == 0 ? typed.replacingOccurrences(of: "ts://", with: "").split(separator: ".").first.map(String.init) ?? "" : login.hostname
     }
     private var made: Machine? {
         let n = name.trimmingCharacters(in: .whitespaces)
         var m = machine ?? Machine(name: "", way: .ssh(login))
         m.name = n.isEmpty ? suggested : n
+        if way == 2 { return m }
         if way == 0 {
             guard let w = Machine.tailscale(typed) else { return nil }
             m.way = w
@@ -242,6 +257,7 @@ struct MachineEditor: View {
         switch machine.way {
         case .tailscale(let n, let p): way = 0; typed = p == TCPLink.port ? n : "\(n):\(p)"
         case .ssh(let l): way = 1; login = l; port = "\(l.port)"
+        case .paired: way = 2
         }
     }
 
