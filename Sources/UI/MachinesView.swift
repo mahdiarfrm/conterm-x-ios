@@ -110,6 +110,8 @@ struct MachineEditor: View {
     let fleet: Fleet
     /// Opens on SSH, for who said so already.
     var ssh = false
+    /// Fills in the machine of a code. It is added only when the user says so.
+    var link: MachineLink?
     var saved: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var way = 0
@@ -121,6 +123,8 @@ struct MachineEditor: View {
     @State private var testing: Task<Void, Never>?
     @State private var problem: String?
     @State private var importing = false
+    @State private var scanning = false
+    @State private var isKnown = false
     @State private var copied = false
     @State private var keys = KeyLibrary.shared
     @State private var tailnet = Tailnet.shared
@@ -139,6 +143,7 @@ struct MachineEditor: View {
                 if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
                 Group { if way == 0 { tailscale } else { overSSH } }.listRowBackground(RowFill())
                 if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name").modifier(Headed()) }.listRowBackground(RowFill()) }
+                if isKnown { Section { Text("This machine is in your list already.").foregroundStyle(Color.detail) }.listRowBackground(RowFill()) }
                 if let problem {
                     Section {
                         Label { Text(problem) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
@@ -163,7 +168,9 @@ struct MachineEditor: View {
             .hostKeyQuestion()
             .interactiveDismissDisabled(testing != nil)
             .onAppear(perform: fill)
-            .onChange(of: way) { problem = nil }
+            .onChange(of: way) { problem = nil; isKnown = false }
+            .onChange(of: typed) { isKnown = false }
+            .sheet(isPresented: $scanning) { ScannerView(found: take) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in if case .success(let u) = r { importKey(u) } }
         }
     }
@@ -171,6 +178,7 @@ struct MachineEditor: View {
     private var tailscale: some View {
         Section {
             TextField("Name on your tailnet", text: $typed).plainTyping().focused($focus, equals: .tailnet)
+            if machine == nil { Button("Scan a Code", systemImage: "qrcode.viewfinder") { focus = nil; scanning = true } }
         } header: { if machine == nil { Text("By Name").modifier(Headed()) } } footer: {
             if tailnet.phase == .off { Text("With the Tailscale app on, here and on that machine.\n\(Text(OfferedMachines.how))") }
             else if tailnet.phase == .running, !fleet.offered.isEmpty { Text(OfferedMachines.how) }
@@ -229,12 +237,20 @@ struct MachineEditor: View {
     }
 
     private func fill() {
-        guard let machine else { way = ssh ? 1 : 0; return }
+        guard let machine else { way = ssh ? 1 : 0; link.map(take); return }
         name = machine.name
         switch machine.way {
         case .tailscale(let n, let p): way = 0; typed = p == TCPLink.port ? n : "\(n):\(p)"
         case .ssh(let l): way = 1; login = l; port = "\(l.port)"
         }
+    }
+
+    private func take(_ l: MachineLink) {
+        way = 0
+        typed = l.port == TCPLink.port ? l.host : "\(l.host):\(l.port)"
+        name = l.name
+        // After the field's own change, which clears it.
+        Task { isKnown = fleet.machines.contains { $0.machine.way == l.way } }
     }
 
     /// Tried before it is saved, so what is wrong is said here.

@@ -48,4 +48,5 @@ func programs() {
     check(Program.name(of: s, [pane(nil)]) == "Deploys", "a tab's own name stays")
     s.label = "Mine"
     check(Program.name(of: s, [pane("✳ Fix the login", agent: claude)]) == "Mine", "the user's own name wins")
+    check(MachineLink("conterm-x://machine?name=Studio&host=studio&port=4279")?.way == Machine.tailscale("studio"), "a code is a machine")
 }

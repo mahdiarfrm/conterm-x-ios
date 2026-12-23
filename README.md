@@ -47,6 +47,9 @@ over Tailscale** in Settings → Machines, or run `cx tailscale on`. Your open
 computers then show up in the app. If the Tailscale app is already connected on
 the device, a machine can also be added by its name.
 
+`cx tailscale qr` on the computer shows a code; **Scan a Code** under Machines
+fills in the machine from it. The code holds a name and an address, no password.
+
 **SSH** takes a host, a user, and a password or key, which stay in the Keychain.
 It can go through the built-in Tailscale as well.
 

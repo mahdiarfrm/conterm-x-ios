@@ -5,6 +5,8 @@ struct RootView: View {
     @State private var fleet = Fleet.shared
     @State private var selected: SessionRef?
     @State private var welcome: Welcome?
+    /// From a code that the camera read.
+    @State private var link: MachineLink?
     @State private var columns = NavigationSplitViewVisibility.automatic
     /// The one on the screen of a phone, which stays while it closes.
     @State private var opened: Opened?
@@ -108,6 +110,8 @@ struct RootView: View {
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom = $0 }
         .environment(\.bottomInset, bottom)
         .hostKeyQuestion()
+        .onOpenURL { link = MachineLink($0.absoluteString) }
+        .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
         .accessibilityHidden(welcome != nil)
         .overlay {

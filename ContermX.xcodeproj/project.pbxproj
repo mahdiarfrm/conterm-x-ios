@@ -75,6 +75,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Conterm X";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "To scan the code that adds a computer.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To reach your machines when they are on this network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -101,6 +102,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Conterm X";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "To scan the code that adds a computer.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To reach your machines when they are on this network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

@@ -37,6 +37,7 @@ app)
 <key>CFBundleIdentifier</key><string>app.conterm-x.ios.catalyst</string><key>CFBundleExecutable</key><string>ContermX</string>
 <key>CFBundleName</key><string>Conterm X</string><key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>NSCameraUsageDescription</key><string>To scan the code that adds a computer.</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
 </dict></plist>
