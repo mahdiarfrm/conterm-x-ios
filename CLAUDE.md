@@ -25,3 +25,9 @@
 ## Build and test
 - `bash scripts/test.sh` runs the checks against a private server; `scripts/catalyst.sh` runs the app on a Mac.
 - `Sources/CxCore/Protocol.swift` is a copy of the one in conterm-x. Change it there first, then copy it.
+
+## Version
+- Raise the version with every change to the app, in the same piece of work: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `ContermX.xcodeproj/project.pbxproj`, each in both configurations.
+- `MARKETING_VERSION`: the last number for fixes, the middle one for new features. `CURRENT_PROJECT_VERSION` goes up by one every time and never back.
+- Documentation, tests and scripts alone don't need it.
+- Raise it before `scripts/ipa.sh`, so that no two packages with different code have the same version.

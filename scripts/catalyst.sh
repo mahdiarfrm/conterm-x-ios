@@ -18,6 +18,7 @@ for l in GhosttyKit ssh2 ssl crypto; do
 done
 NODE=(Vendor/cxtailnet.xcframework/ios-arm64-maccatalyst/libcxtailnet.a -framework Security)
 [[ -z ${FAKE:-} ]] || NODE=(-D FAKE_TAILNET)
+setting() { sed -n "s/.*$1 = \(.*\);/\1/p" ContermX.xcodeproj/project.pbxproj | head -1; }
 build() { # output, then sources
     local to=$1; shift
     xcrun swiftc -swift-version 6 -D DEBUG ${OPT:--Onone} -j 5 -module-name ContermX -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
@@ -36,7 +37,7 @@ app)
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>app.conterm-x.ios.catalyst</string><key>CFBundleExecutable</key><string>ContermX</string>
 <key>CFBundleName</key><string>Conterm X</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>$(setting MARKETING_VERSION)</string><key>CFBundleVersion</key><string>$(setting CURRENT_PROJECT_VERSION)</string>
 <key>NSCameraUsageDescription</key><string>To scan the code that adds a computer.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>To save a picture that a computer sent you.</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>LSMinimumSystemVersion</key><string>26.0</string>
