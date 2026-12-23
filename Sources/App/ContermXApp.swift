@@ -31,6 +31,9 @@ struct ContermXApp: App {
             #endif
         }
         .commands { AppCommands() }
+        // Started from a shell, as for the tests, a Mac app waits here for ever.
+        #if !targetEnvironment(macCatalyst)
         .backgroundTask(.appRefresh(Watcher.refreshTask)) { await Watcher.shared.refresh() }
+        #endif
     }
 }
