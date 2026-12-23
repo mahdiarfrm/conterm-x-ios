@@ -32,7 +32,8 @@ struct SessionView: View {
     var body: some View {
         content
             .background(Color(uiColor: .terminal).ignoresSafeArea())
-            .navigationTitle(title)
+            .navigationTitle(model.name)
+            .navigationSubtitle(title == model.name ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu { tabMenu }
             .toolbar { toolbar }
@@ -94,7 +95,7 @@ struct SessionView: View {
     }
 
     private var title: String {
-        guard let pane = model.pane, let tab = model.tab else { return model.name }
+        guard let pane = model.pane, let tab = model.tab else { return "" }
         return model.title(of: pane, in: tab)
     }
 

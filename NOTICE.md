@@ -1,6 +1,6 @@
 # Third-party notices
 
-Conterm for iOS links the software below. Each licence requires its notice
+Conterm X for iOS links the software below. Each licence requires its notice
 to travel with the binary, so this file ships inside the app bundle.
 
 Neither native dependency is checked in; both are built from source by
@@ -41,7 +41,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Conterm is an independent frontend and is not affiliated with, endorsed by,
+Conterm X is an independent frontend and is not affiliated with, endorsed by,
 or sponsored by the Ghostty project.
 
 ---
@@ -137,15 +137,3 @@ libssh2's crypto backend. Built for device and simulator by
 
 Licensed under the Apache License, Version 2.0. The full text is at
 <https://www.apache.org/licenses/LICENSE-2.0>.
-
----
-
-## Michroma
-
-The typeface the chrome falls back to. Licensed under the SIL Open Font
-License 1.1; the full text ships beside the font as
-`Resources/michroma-OFL.txt`.
-
-<https://github.com/googlefonts/Michroma-font>
-
-Copyright 2011 The Michroma Project Authors.

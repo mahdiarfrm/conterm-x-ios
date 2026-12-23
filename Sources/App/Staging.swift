@@ -24,10 +24,12 @@ enum Staging {
     }
     static func apply(_ fleet: Fleet, open: (SessionRef) -> Void) async {
         let env = ProcessInfo.processInfo.environment
-        if env["CX_STAGE_PHONE"] == "1", let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-            scene.sizeRestrictions?.minimumSize = .init(width: 402, height: 874)
-            scene.sizeRestrictions?.maximumSize = .init(width: 402, height: 874)
-            scene.windows.first?.traitOverrides.horizontalSizeClass = .compact
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            let phone = env["CX_STAGE_PHONE"] == "1"
+            let size = phone ? CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)
+            scene.sizeRestrictions?.minimumSize = size
+            scene.sizeRestrictions?.maximumSize = size
+            if phone { scene.windows.first?.traitOverrides.horizontalSizeClass = .compact }
         }
         guard let m = env["CX_STAGE_MACHINE"] else { return }
         if fleet.machines.isEmpty {
