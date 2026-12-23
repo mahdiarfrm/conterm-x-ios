@@ -26,6 +26,42 @@ enum Staging {
             return w
         }
     }
+    /// CX_STAGE_LIVE=folder writes the Live Activity in its states there, in
+    /// frames of about the size that iOS gives them.
+    @MainActor static func live() {
+        guard let to = ProcessInfo.processInfo.environment["CX_STAGE_LIVE"] else { return }
+        func row(_ n: String, _ i: String, _ p: LiveState.Phase, _ ago: Double?) -> LiveState.Row { .init(id: n, machine: UUID(), name: n, place: "Studio", icon: i, phase: p, since: ago.map { .now.addingTimeInterval(-$0) }) }
+        let work = row("Fix the checkout date", "Mark-claude", .working, 252), ask = row("Release notes", "Mark-codex", .waiting, nil), done = row("Update the dependencies", "Mark-opencode", .done, nil)
+        let states: [LiveState] = [.init(rows: [work]), .init(rows: [ask, work, done], more: 2), .init(rows: [done]), .init(rows: [work], asOf: .now), .init(rows: [row("A session with a name that is much too long for it", "sparkle", .working, 4210)])]
+        let sheet = VStack(spacing: 28) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, s in
+                let isLive = s.asOf == nil, first = s.rows[0]
+                HStack(alignment: .top, spacing: 28) {
+                    LiveCard(state: s).background(.black.opacity(0.72), in: .rect(cornerRadius: 26, style: .continuous)).frame(width: 370)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            LiveMark(icon: first.icon, size: 26).frame(width: 28)
+                            LiveTitle(row: first, asOf: s.asOf)
+                            LiveTime(row: first, isLive: isLive).font(.title3.weight(.medium)).modifier(TimeWidth(row: first, isLive: isLive, width: 72))
+                        }
+                        if s.rows.count > 1 { LiveOthers(state: s, isLive: isLive).padding(.top, 8) }
+                    }
+                    .padding(.horizontal, 22).padding(.top, 34).padding(.bottom, 20).background(.black, in: .rect(cornerRadius: 42, style: .continuous)).frame(width: 370)
+                    HStack(spacing: 0) {
+                        LiveMark(icon: first.icon, size: 18).padding(.leading, 2).frame(width: 52, alignment: .leading)
+                        Color.clear.frame(width: 126)
+                        LiveTrailing(state: s, isLive: isLive).frame(width: 52, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 8).frame(height: 37).background(.black, in: .capsule)
+                    LiveMinimal(state: s).frame(width: 37, height: 37).background(.black, in: .circle)
+                }
+            }
+        }
+        .padding(28).background(Color(white: 0.45)).environment(\.colorScheme, .dark)
+        let r = ImageRenderer(content: sheet); r.scale = 2
+        try? r.uiImage?.pngData()?.write(to: URL(fileURLWithPath: to + "/live.png"))
+    }
+    static let isStaged = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("CX_STAGE_") }
     static func look() {
         if let l = ProcessInfo.processInfo.environment["CX_STAGE_LOOK"] { UserDefaults.standard.register(defaults: [Look.key: l]) }
     }

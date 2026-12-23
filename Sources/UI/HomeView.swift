@@ -114,7 +114,15 @@ struct RootView: View {
             Offers(fleet: fleet).padding(.top, 60)
         }
         .hostKeyQuestion()
-        .onOpenURL { link = MachineLink($0.absoluteString) }
+        .onOpenURL { u in
+            if let (m, s) = LiveLink.read(u) { Watcher.shared.asked = .init(machine: m, session: s) } else { link = MachineLink(u.absoluteString) }
+        }
+        .onChange(of: Watcher.shared.asked, initial: true) { _, r in
+            guard let r else { return }
+            Watcher.shared.asked = nil
+            if fleet[r.machine] != nil { selected = r }
+        }
+        .onChange(of: selected, initial: true) { _, r in Watcher.shared.shown = r }
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
         .accessibilityHidden(welcome != nil)
@@ -133,7 +141,7 @@ struct RootView: View {
         }
         .onChange(of: phase, initial: true) { _, p in
             // A glance at another app is not leaving; the background is.
-            if p == .active { fleet.setActive(true) } else if p == .background { fleet.setActive(false) }
+            if p == .active { Watcher.shared.cameBack() } else if p == .background { Watcher.shared.left() }
         }
         .onChange(of: scheme, initial: true) { app.setScheme(dark: scheme == .dark) }
         #if DEBUG

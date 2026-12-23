@@ -28,10 +28,10 @@ build() { # output, then sources
         -framework Metal -framework QuartzCore -framework CoreText -framework IOSurface -framework UIKit -o "$to"
 }
 case "${1:-app}" in
-test) build $OUT/tests $(find Sources -name '*.swift' ! -name ContermXApp.swift) Tests/*.swift ;;
+test) build $OUT/tests $(find Sources Live -name '*.swift' ! -name ContermXApp.swift) Tests/*.swift ;;
 app)
     A=$OUT/ContermX.app/Contents; mkdir -p $A/MacOS
-    build $A/MacOS/ContermX $(find Sources -name '*.swift') ${FAKE:+Tests/FakeTailnet.swift}
+    build $A/MacOS/ContermX $(find Sources Live -name '*.swift') ${FAKE:+Tests/FakeTailnet.swift}
     cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

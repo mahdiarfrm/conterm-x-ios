@@ -20,13 +20,54 @@
 		C0000000000000000000001F = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		C00000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ContermX.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C00000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
-		C00000000000000000000003 = {isa = PBXGroup; children = (C00000000000000000000002, C000000000000000000000E2, C0000000000000000000001F, C00000000000000000000014, C00000000000000000000015, C00000000000000000000016, C00000000000000000000017, C000000000000000000000F2, C00000000000000000000004); sourceTree = "<group>"; };
-		C00000000000000000000004 = {isa = PBXGroup; children = (C00000000000000000000001); name = Products; sourceTree = "<group>"; };
+		C000000000000000000000A1 = {isa = PBXFileSystemSynchronizedRootGroup; path = Live; sourceTree = "<group>"; };
+		C000000000000000000000A2 = {isa = PBXFileSystemSynchronizedRootGroup; path = Widget; sourceTree = "<group>"; };
+		C000000000000000000000A3 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ContermXLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C000000000000000000000A4 = {isa = PBXBuildFile; fileRef = C000000000000000000000A3; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C000000000000000000000A5 = {isa = PBXBuildFile; fileRef = C0000000000000000000001F; };
+		C000000000000000000000A6 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C000000000000000000000A7 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C000000000000000000000A8 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C000000000000000000000A5); runOnlyForDeploymentPostprocessing = 0; };
+		C000000000000000000000A9 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (C000000000000000000000A4); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		C000000000000000000000B1 = {isa = PBXNativeTarget; buildConfigurationList = C000000000000000000000B2; buildPhases = (C000000000000000000000A6, C000000000000000000000A7, C000000000000000000000A8); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (C000000000000000000000A1, C000000000000000000000A2); name = ContermXLive; productName = ContermXLive; productReference = C000000000000000000000A3; productType = "com.apple.product-type.app-extension"; };
+		C000000000000000000000B2 = {isa = XCConfigurationList; buildConfigurations = (C000000000000000000000B3, C000000000000000000000B4); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C000000000000000000000B5 = {isa = PBXContainerItemProxy; containerPortal = C00000000000000000000009; proxyType = 1; remoteGlobalIDString = C000000000000000000000B1; remoteInfo = ContermXLive; };
+		C000000000000000000000B6 = {isa = PBXTargetDependency; target = C000000000000000000000B1; targetProxy = C000000000000000000000B5; };
+		C000000000000000000000B3 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ContermXLive-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Conterm X";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				PRODUCT_BUNDLE_IDENTIFIER = "app.conterm-x.ios.live";
+				PRODUCT_NAME = ContermXLive;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C000000000000000000000B4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ContermXLive-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Conterm X";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				PRODUCT_BUNDLE_IDENTIFIER = "app.conterm-x.ios.live";
+				PRODUCT_NAME = ContermXLive;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		C00000000000000000000003 = {isa = PBXGroup; children = (C00000000000000000000002, C000000000000000000000A1, C000000000000000000000A2, C000000000000000000000E2, C0000000000000000000001F, C00000000000000000000014, C00000000000000000000015, C00000000000000000000016, C00000000000000000000017, C000000000000000000000F2, C00000000000000000000004); sourceTree = "<group>"; };
+		C00000000000000000000004 = {isa = PBXGroup; children = (C00000000000000000000001, C000000000000000000000A3); name = Products; sourceTree = "<group>"; };
 		C00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		C00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (C0000000000000000000000A, C0000000000000000000000B, C0000000000000000000000C, C0000000000000000000000D, C000000000000000000000F1); runOnlyForDeploymentPostprocessing = 0; };
 		C00000000000000000000007 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C0000000000000000000001E, C000000000000000000000E1); runOnlyForDeploymentPostprocessing = 0; };
-		C00000000000000000000008 = {isa = PBXNativeTarget; buildConfigurationList = C00000000000000000000029; buildPhases = (C00000000000000000000005, C00000000000000000000006, C00000000000000000000007); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (C00000000000000000000002); name = ContermX; productName = ContermX; productReference = C00000000000000000000001; productType = "com.apple.product-type.application"; };
-		C00000000000000000000009 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }; buildConfigurationList = C00000000000000000000028; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = C00000000000000000000003; productRefGroup = C00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (C00000000000000000000008); };
+		C00000000000000000000008 = {isa = PBXNativeTarget; buildConfigurationList = C00000000000000000000029; buildPhases = (C00000000000000000000005, C00000000000000000000006, C00000000000000000000007, C000000000000000000000A9); buildRules = (); dependencies = (C000000000000000000000B6); fileSystemSynchronizedGroups = (C00000000000000000000002, C000000000000000000000A1); name = ContermX; productName = ContermX; productReference = C00000000000000000000001; productType = "com.apple.product-type.application"; };
+		C00000000000000000000009 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }; buildConfigurationList = C00000000000000000000028; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = C00000000000000000000003; productRefGroup = C00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (C00000000000000000000008, C000000000000000000000B1); };
 		C00000000000000000000028 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000032, C00000000000000000000033); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		C00000000000000000000029 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000034, C00000000000000000000035); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		C00000000000000000000032 = {
@@ -34,6 +75,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				MARKETING_VERSION = 0.6.0;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -53,6 +96,8 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 7;
+				MARKETING_VERSION = 0.6.0;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -68,7 +113,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/Vendor/include");
 				INFOPLIST_FILE = "ContermX-Info.plist";
@@ -96,7 +140,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/Vendor/include");
 				INFOPLIST_FILE = "ContermX-Info.plist";

@@ -17,7 +17,7 @@ fi
 mkdir "$WORK/Payload"
 cp -R "$WORK/dd/Build/Products/Release-iphoneos/ContermX.app" "$WORK/Payload/"
 # Only an archive strips by itself. The symbols hold the paths of the sources.
-xcrun strip -Sx "$WORK/Payload/ContermX.app/ContermX"
+xcrun strip -Sx "$WORK/Payload/ContermX.app/ContermX" "$WORK/Payload/ContermX.app/PlugIns/ContermXLive.appex/ContermXLive"
 (cd "$WORK" && zip -qry "$NAME" Payload)
 
 # Nothing of the Mac it was built on may be in it. Read from the package

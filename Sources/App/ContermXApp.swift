@@ -6,8 +6,10 @@ struct ContermXApp: App {
 
     init() {
         Offer.clear()
+        Watcher.shared.start()
         #if DEBUG
         Staging.look()
+        Staging.live()
         #endif
     }
 
@@ -29,5 +31,6 @@ struct ContermXApp: App {
             #endif
         }
         .commands { AppCommands() }
+        .backgroundTask(.appRefresh(Watcher.refreshTask)) { await Watcher.shared.refresh() }
     }
 }

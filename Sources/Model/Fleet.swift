@@ -10,6 +10,7 @@ final class Fleet {
     private(set) var machines: [MachineModel] = []
     @ObservationIgnored private let file: URL
     @ObservationIgnored private var active = false
+    var isActive: Bool { active }
     @ObservationIgnored private let path = NWPathMonitor()
     @ObservationIgnored private var lastPath: [String]?
     /// Goes up when connections were dropped and may be made again.
@@ -64,6 +65,10 @@ final class Fleet {
         if on { tailnet.resume(); machines.forEach { $0.start() }; reconnects += 1 }
         else { machines.forEach { $0.stop() } }
     }
+
+    /// In front again. If the machines were kept meanwhile, the terminals on the
+    /// screen were not.
+    func comeBack() { if active { reconnects += 1 } else { setActive(true) } }
 
     subscript(_ id: UUID) -> MachineModel? { machines.first { $0.id == id } }
 

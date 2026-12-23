@@ -338,6 +338,7 @@ struct SettingsView: View {
                     Section {
                         NavigationLink { MachineList(fleet: .shared) } label: { LabeledContent("Machines", value: "\(Fleet.shared.machines.count)") }
                     }
+                    AlertSettings()
                     Section {
                         Picker("Appearance", selection: $look) { ForEach(Look.allCases) { Text($0.title).tag($0) } }
                     } header: { Text("Look").modifier(Headed()) }
