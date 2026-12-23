@@ -17,7 +17,7 @@ protocol ByteLink: AnyObject, Sendable {
     func close()
 }
 
-/// Straight to the server, over the tailnet.
+/// Straight to the server, over the tailnet of the Tailscale app.
 final class TCPLink: ByteLink, @unchecked Sendable {
     static let port: UInt16 = 4279
 
@@ -74,9 +74,10 @@ final class TCPLink: ByteLink, @unchecked Sendable {
         } onCancel: { connection.cancel() }
     }
 
+    static let shut = LinkError("It is there, but not open to your devices. On it, turn on Settings › Machines › Open to my devices.")
     static func explain(_ e: NWError?) -> LinkError {
         switch e {
-        case .posix(.ECONNREFUSED): .init("It is there, but not open to your devices. On it, turn on Settings › Machines › Open to my devices.")
+        case .posix(.ECONNREFUSED): shut
         case .dns: .init("No machine has that name. Is Tailscale on, here and there?")
         default: .init("No answer. Is Tailscale on, here and there?")
         }

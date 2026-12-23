@@ -12,16 +12,18 @@
 		C00000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = ssl.xcframework; path = Vendor/ssl.xcframework; sourceTree = "<group>"; };
 		C0000000000000000000000D = {isa = PBXBuildFile; fileRef = C00000000000000000000017; };
 		C00000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = crypto.xcframework; path = Vendor/crypto.xcframework; sourceTree = "<group>"; };
+		C000000000000000000000F1 = {isa = PBXBuildFile; fileRef = C000000000000000000000F2; };
+		C000000000000000000000F2 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = cxtailnet.xcframework; path = Vendor/cxtailnet.xcframework; sourceTree = "<group>"; };
 		C0000000000000000000001E = {isa = PBXBuildFile; fileRef = C0000000000000000000001F; };
 		C000000000000000000000E1 = {isa = PBXBuildFile; fileRef = C000000000000000000000E2; };
 		C000000000000000000000E2 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = NOTICE.md; sourceTree = "<group>"; };
 		C0000000000000000000001F = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		C00000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ContermX.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C00000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
-		C00000000000000000000003 = {isa = PBXGroup; children = (C00000000000000000000002, C000000000000000000000E2, C0000000000000000000001F, C00000000000000000000014, C00000000000000000000015, C00000000000000000000016, C00000000000000000000017, C00000000000000000000004); sourceTree = "<group>"; };
+		C00000000000000000000003 = {isa = PBXGroup; children = (C00000000000000000000002, C000000000000000000000E2, C0000000000000000000001F, C00000000000000000000014, C00000000000000000000015, C00000000000000000000016, C00000000000000000000017, C000000000000000000000F2, C00000000000000000000004); sourceTree = "<group>"; };
 		C00000000000000000000004 = {isa = PBXGroup; children = (C00000000000000000000001); name = Products; sourceTree = "<group>"; };
 		C00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		C00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (C0000000000000000000000A, C0000000000000000000000B, C0000000000000000000000C, C0000000000000000000000D); runOnlyForDeploymentPostprocessing = 0; };
+		C00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (C0000000000000000000000A, C0000000000000000000000B, C0000000000000000000000C, C0000000000000000000000D, C000000000000000000000F1); runOnlyForDeploymentPostprocessing = 0; };
 		C00000000000000000000007 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C0000000000000000000001E, C000000000000000000000E1); runOnlyForDeploymentPostprocessing = 0; };
 		C00000000000000000000008 = {isa = PBXNativeTarget; buildConfigurationList = C00000000000000000000029; buildPhases = (C00000000000000000000005, C00000000000000000000006, C00000000000000000000007); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (C00000000000000000000002); name = ContermX; productName = ContermX; productReference = C00000000000000000000001; productType = "com.apple.product-type.application"; };
 		C00000000000000000000009 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; }; buildConfigurationList = C00000000000000000000028; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = C00000000000000000000003; productRefGroup = C00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (C00000000000000000000008); };
@@ -80,7 +82,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
 				MARKETING_VERSION = 0.1.0;
-				OTHER_LDFLAGS = ("$(inherited)", "-lc++", "-lresolv");
+				OTHER_LDFLAGS = ("$(inherited)", "-lc++", "-lresolv", "-framework", "Security");
 				PRODUCT_BUNDLE_IDENTIFIER = "app.conterm-x.ios";
 				PRODUCT_NAME = ContermX;
 				SWIFT_OBJC_BRIDGING_HEADER = "Sources/Terminal/Bridging.h";
@@ -105,7 +107,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
 				MARKETING_VERSION = 0.1.0;
-				OTHER_LDFLAGS = ("$(inherited)", "-lc++", "-lresolv");
+				OTHER_LDFLAGS = ("$(inherited)", "-lc++", "-lresolv", "-framework", "Security");
 				PRODUCT_BUNDLE_IDENTIFIER = "app.conterm-x.ios";
 				PRODUCT_NAME = ContermX;
 				SWIFT_OBJC_BRIDGING_HEADER = "Sources/Terminal/Bridging.h";

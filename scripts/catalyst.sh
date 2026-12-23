@@ -3,6 +3,7 @@
 # simulator, and next to a server on the same machine.
 #   scripts/catalyst.sh app     build/catalyst/ContermX.app
 #   scripts/catalyst.sh test    build/catalyst/tests, which scripts/test.sh runs
+# FAKE=1 puts the tests' stand-in in the place of the Tailscale library.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=build/catalyst; mkdir -p $OUT/lib
@@ -15,19 +16,21 @@ for l in GhosttyKit ssh2 ssl crypto; do
     libtool -static -o $to "$d"/*.o 2>&1 | grep -v 'no symbols' || true
     find "$d" -name '*.o' -delete; rmdir "$d"
 done
+NODE=(Vendor/cxtailnet.xcframework/ios-arm64-maccatalyst/libcxtailnet.a -framework Security)
+[[ -z ${FAKE:-} ]] || NODE=(-D FAKE_TAILNET)
 build() { # output, then sources
     local to=$1; shift
     xcrun swiftc -swift-version 6 -D DEBUG -Onone -j 5 -module-name ContermX -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
         -Fsystem $IOS/System/Library/Frameworks -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -Xcc -I$IOS/usr/include \
         -import-objc-header Sources/Terminal/Bridging.h -Xcc -IVendor/include -Xcc -IVendor/GhosttyKit.xcframework/ios-arm64/Headers \
-        "$@" -L$OUT/lib -lGhosttyKit -lssh2 -lssl -lcrypto -lc++ -lresolv \
+        "$@" "${NODE[@]}" -L$OUT/lib -lGhosttyKit -lssh2 -lssl -lcrypto -lc++ -lresolv \
         -framework Metal -framework QuartzCore -framework CoreText -framework IOSurface -framework UIKit -o "$to"
 }
 case "${1:-app}" in
-test) build $OUT/tests $(find Sources -name '*.swift' ! -name ContermXApp.swift) Tests/main.swift ;;
+test) build $OUT/tests $(find Sources -name '*.swift' ! -name ContermXApp.swift) Tests/*.swift ;;
 app)
     A=$OUT/ContermX.app/Contents; mkdir -p $A/MacOS
-    build $A/MacOS/ContermX $(find Sources -name '*.swift')
+    build $A/MacOS/ContermX $(find Sources -name '*.swift') ${FAKE:+Tests/FakeTailnet.swift}
     cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

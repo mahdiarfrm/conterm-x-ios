@@ -1,5 +1,7 @@
 import Foundation
 
+setvbuf(stdout, nil, _IOLBF, 0)
+
 // Runs against a real cxd: scripts/test.sh starts one, and an sshd, that are
 // nobody's. Every check prints; the exit status is the number that failed.
 
@@ -152,13 +154,37 @@ func names() {
     SSHLines.shared.credentials = { _ in secret }
     SSHLink.command = command
     try await server(.init(.init(name: "ssh", way: .ssh(login))), "ssh")
+
+    // The same sshd, as a machine that only the node can find.
+    let f = FakeTailnet(), before = Tailnet.shared
+    f.peers = [FakeTailnet.peer("box", "100.64.0.9")]; f.ports = ["100.64.0.9": UInt16(port)]
+    let t = Tailnet(core: f.core, dir: scratch(), control: nil)
+    t.showPage = { _, _ in }; t.hidePage = {}
+    Tailnet.shared = t
+    defer { Tailnet.shared = before }
+    t.signIn(); await until("ssh over the tailnet: signs in") { t.phase == .waiting }
+    f.set("running"); await until("ssh over the tailnet: is in") { t.phase == .running }
+    var there = login; there.id = UUID(); there.hostname = "box"; there.port = 22
+    let m = MachineModel(.init(name: "box", way: .ssh(there)))
+    m.start()
+    await until("ssh over the tailnet: connects") { m.state == .ready }
+    check(f.dialled == ["100.64.0.9"], "ssh over the tailnet: went through the node", "\(f.dialled)")
+    m.stop()
+    await t.signOut()
 }
 
+if let folder = env["CX_TEST_REAL"] {
+    do { try await real(folder) } catch { check(false, "real", "\(error)") }
+    print(failed == 0 ? "all passed" : "\(failed) failed")
+    exit(Int32(min(failed, 100)))
+}
 layout()
 names()
+tailnetNames()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
 do { try await offers() } catch { check(false, "offers", "\(error)") }
+do { try await tailnet() } catch { check(false, "tailnet", "\(error)") }
 do { try await ssh() } catch { check(false, "ssh", "\(error)") }
 print(failed == 0 ? "all passed" : "\(failed) failed")
 exit(Int32(min(failed, 100)))

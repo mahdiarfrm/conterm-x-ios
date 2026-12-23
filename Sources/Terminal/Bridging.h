@@ -13,7 +13,8 @@
 #import <ghostty.h>
 #import <libssh2.h>
 
-// The user-space network stack for the Linux machine (netstack/, built into
-// Vendor/NetStack.xcframework). Returns the loopback port its WebSocket
-// forwarder listens on, or -1.
-extern int StartNetStack(void);
+// Conterm X's own machine on the user's tailnet, made by build-tailnet.sh in
+// conterm-x. A connection is a descriptor: a line of JSON, then its answer.
+extern int cxnet_start(const char *dir, const char *hostname, const char *control_url);
+extern int cxnet_connect(void);
+extern void cxnet_stop(void);

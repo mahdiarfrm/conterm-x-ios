@@ -6,6 +6,7 @@ struct MachinesView: View {
     @State private var editing: Machine?
     @State private var adding = false
     @State private var removing: MachineModel?
+    @State private var tailnet = Tailnet.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -27,8 +28,9 @@ struct MachinesView: View {
                     .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
                 }
                 OfferedMachines(fleet: fleet)
+                if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
             }
-            .overlay { if fleet.machines.isEmpty { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
+            .overlay { if fleet.machines.isEmpty, tailnet.phase == .off { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
             .task(id: fleet.asked) { await fleet.look() }
             .navigationTitle("Machines")
             .navigationBarTitleDisplayMode(.inline)
@@ -53,9 +55,22 @@ struct MachinesView: View {
 struct OfferedMachines: View {
     let fleet: Fleet
     var added: () -> Void = {}
+    @State private var tailnet = Tailnet.shared
+    static let how: LocalizedStringKey = "On a Mac, turn on Settings › Machines › Open to my devices in Conterm X. On Linux, run “cx tailscale on”."
 
     var body: some View {
-        if !fleet.offered.isEmpty {
+        if fleet.offered.isEmpty {
+            if tailnet.phase == .running {
+                Section {
+                    if fleet.looking {
+                        HStack(spacing: 12) { ProgressView().frame(width: 28); Text("Looking for your machines") }
+                    } else {
+                        Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(.secondary)
+                        Button("Look Again") { Task { await fleet.look() } }
+                    }
+                } header: { Text("On Your Tailnet") } footer: { Text(Self.how) }
+            }
+        } else {
             Section("On Your Tailnet") {
                 ForEach(fleet.offered, id: \.name) { m in
                     Button { withAnimation { fleet.add(m) }; added() } label: {
@@ -80,7 +95,7 @@ struct MachineEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var way = 0
     @State private var name = ""
-    @State private var tailnet = ""
+    @State private var typed = ""
     @State private var login = SSHLogin()
     @State private var port = "22"
     @State private var password = ""
@@ -89,6 +104,7 @@ struct MachineEditor: View {
     @State private var importing = false
     @State private var copied = false
     @State private var keys = KeyLibrary.shared
+    @State private var tailnet = Tailnet.shared
     @FocusState private var focus: Field?
     private enum Field { case tailnet, host }
 
@@ -100,9 +116,10 @@ struct MachineEditor: View {
                         .pickerStyle(.segmented)
                         .listRowBackground(Color.clear).listRowInsets(.init())
                 }
+                if way == 0, machine == nil || tailnet.phase == .expired { TailscaleSignIn(tailnet: tailnet) }
                 if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
                 if way == 0 { tailscale } else { ssh }
-                Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") }
+                if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") } }
                 if let problem {
                     Section {
                         Label { Text(problem) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
@@ -131,9 +148,10 @@ struct MachineEditor: View {
 
     private var tailscale: some View {
         Section {
-            TextField("Name on your tailnet", text: $tailnet).plainTyping().focused($focus, equals: .tailnet)
-        } footer: {
-            Text("The Tailscale app has to be on, here and on that machine. On a Mac, turn on Settings › Machines › Open to my devices in Conterm X. On Linux, run “cx tailscale on”.")
+            TextField("Name on your tailnet", text: $typed).plainTyping().focused($focus, equals: .tailnet)
+        } header: { if machine == nil { Text("By Name") } } footer: {
+            if tailnet.phase == .off { Text("With the Tailscale app on, here and on that machine.\n\(Text(OfferedMachines.how))") }
+            else if tailnet.phase == .running, !fleet.offered.isEmpty { Text(OfferedMachines.how) }
         }
     }
 
@@ -168,14 +186,14 @@ struct MachineEditor: View {
     }
 
     private var suggested: String {
-        way == 0 ? tailnet.replacingOccurrences(of: "ts://", with: "").split(separator: ".").first.map(String.init) ?? "" : login.hostname
+        way == 0 ? typed.replacingOccurrences(of: "ts://", with: "").split(separator: ".").first.map(String.init) ?? "" : login.hostname
     }
     private var made: Machine? {
         let n = name.trimmingCharacters(in: .whitespaces)
         var m = machine ?? Machine(name: "", way: .ssh(login))
         m.name = n.isEmpty ? suggested : n
         if way == 0 {
-            guard let w = Machine.tailscale(tailnet) else { return nil }
+            guard let w = Machine.tailscale(typed) else { return nil }
             m.way = w
         } else {
             var l = login
@@ -189,10 +207,10 @@ struct MachineEditor: View {
     }
 
     private func fill() {
-        guard let machine else { focus = .tailnet; return }
+        guard let machine else { return }
         name = machine.name
         switch machine.way {
-        case .tailscale(let n, let p): way = 0; tailnet = p == TCPLink.port ? n : "\(n):\(p)"
+        case .tailscale(let n, let p): way = 0; typed = p == TCPLink.port ? n : "\(n):\(p)"
         case .ssh(let l): way = 1; login = l; port = "\(l.port)"
         }
     }
@@ -266,6 +284,7 @@ private struct HostKeyQuestion: ViewModifier {
 extension View { func hostKeyQuestion() -> some View { modifier(HostKeyQuestion()) } }
 
 struct SettingsView: View {
+    @State private var tailnet = Tailnet.shared
     @AppStorage(TextSize.key) private var size = 0
     @Environment(\.dismiss) private var dismiss
     @State private var keys = KeyLibrary.shared
@@ -273,6 +292,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                TailscaleSettings(tailnet: tailnet)
                 Section {
                     Stepper("Text Size", value: $size, in: TextSize.range)
                     Text("~/project $ make").font(.system(size: 12 * pow(1.087, Double(size)), design: .monospaced)).foregroundStyle(.secondary)
@@ -285,7 +305,7 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL.") }
+                } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL. Tailscale’s own library, under its BSD licence; this app isn’t made by Tailscale.") }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

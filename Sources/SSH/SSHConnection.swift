@@ -131,10 +131,14 @@ actor SSHConnection {
             self.jump = hop
         }
 
+        // A machine of the user's tailnet is reached there, by its name.
+        let own = hop == nil ? try await Tailnet.shared.dialSSH(address.hostname, address.port) : nil
+
         let handshake: Handshaken
         do {
             handshake = try await Self.handshake(address: address,
                                                  through: hop,
+                                                 over: own,
                                                  onPhase: onPhase)
         } catch {
             hop?.close()
@@ -255,6 +259,7 @@ actor SSHConnection {
     private static func handshake(
         address: HostAddress,
         through hop: SSHJumpHop?,
+        over own: Int32?,
         onPhase: (@Sendable (SSHConnectPhase) -> Void)?
     ) async throws -> Handshaken {
         try await withCheckedThrowingContinuation { continuation in
@@ -266,7 +271,8 @@ actor SSHConnection {
                     // callbacks do that — but libssh2 stores the descriptor
                     // and the pump polls it, and it is where the bytes
                     // physically arrive, so it is the right one to watch.
-                    let socket = try hop?.socket ?? openSocket(host: address.hostname,
+                    if let own { _ = fcntl(own, F_SETFL, fcntl(own, F_GETFL, 0) & ~O_NONBLOCK) }
+                    let socket = try hop?.socket ?? own ?? openSocket(host: address.hostname,
                                                                port: address.port,
                                                                timeout: 12)
                     guard let session = libssh2_session_init_ex(nil, nil, nil, nil) else {

@@ -33,8 +33,15 @@ struct Machine: Codable, Hashable, Sendable, Identifiable {
 
     func open() async throws -> CxChannel {
         switch way {
-        case .tailscale(let name, let port): try await CxChannel.open(TCPLink.open(host: name, port: port))
-        case .ssh(let login): try await CxChannel.open(SSHLink.open(login))
+        case .tailscale(let name, let port):
+            if let own = try await Tailnet.shared.dial(name, port) { return try await CxChannel.open(own) }
+            else {
+                do { return try await CxChannel.open(TCPLink.open(host: name, port: port)) } catch {
+                    guard await Tailnet.shared.phase == .expired else { throw error }
+                    throw LinkError("Your sign-in to Tailscale has ended. Sign in again in Settings.")
+                }
+            }
+        case .ssh(let login): return try await CxChannel.open(SSHLink.open(login))
         }
     }
 

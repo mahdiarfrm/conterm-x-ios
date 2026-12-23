@@ -97,6 +97,9 @@ final class PaneModel: Identifiable {
             Staging.live(self)
             #endif
             while let (kind, d) = try await c.next() {
+                // What was still on its way when it was let go of is in the
+                // whole screen that comes next.
+                try Task.checkCancellation()
                 switch kind {
                 case .output: view.controller?.write(d)
                 case .exit:

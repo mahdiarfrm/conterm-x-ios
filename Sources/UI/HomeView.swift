@@ -42,6 +42,7 @@ struct HomeView: View {
     @State private var name = ""
     @State private var ending: Fleet.Item?
     @State private var problems = Problems()
+    @State private var tailnet = Tailnet.shared
 
     enum Sheet: Identifiable {
         case add, machines, settings
@@ -109,10 +110,13 @@ struct HomeView: View {
             } description: {
                 Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.")
             } actions: {
-                Button("Add a Machine") { sheet = .add }.buttonStyle(.glassProminent).controlSize(.large)
+                Button("Sign in with Tailscale") { sheet = .add; if [.off, .expired].contains(tailnet.phase) { tailnet.signIn() } }
+                    .buttonStyle(.glassProminent).controlSize(.large)
+                Button("Add Another Way") { sheet = .add }.controlSize(.large)
             }
         } else {
             List(selection: $selected) {
+                if tailnet.phase == .expired || tailnet.phase == .approval { TailscaleSignIn(tailnet: tailnet) }
                 ForEach(fleet.machines.filter { (only == nil || $0.id == only) && $0.state != .ready }) { MachineNotice(model: $0) }
                 ForEach(Fleet.grouped(items), id: \.0) { group, items in
                     Section(group.title) {

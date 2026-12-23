@@ -15,8 +15,8 @@ final class Fleet {
     /// Goes up when connections were dropped and may be made again.
     private(set) var reconnects = 0
 
-    init(file: URL = .applicationSupportDirectory.appendingPathComponent("machines.json")) {
-        self.file = file
+    init(file: URL = .applicationSupportDirectory.appendingPathComponent("machines.json"), tailnet: Tailnet = .shared) {
+        self.file = file; self.tailnet = tailnet
         if let d = try? Data(contentsOf: file), let all = try? JSONDecoder().decode([Machine].self, from: d) {
             machines = all.map(MachineModel.init)
         }
@@ -27,15 +27,30 @@ final class Fleet {
             Task { @MainActor in self?.pathChanged(now) }
         }
         path.start(queue: .main)
+        tailnet.changed = { [weak self] in
+            guard let self, active else { return }
+            // Signed in, who couldn't be reached may be; signed out, all go
+            // another way.
+            let lost = tailnet.isLost, again = machines.filter { m in
+                if case .lost = m.state { return true }
+                if case .tailscale = m.machine.way { return lost }
+                return false
+            }
+            again.forEach { $0.retry() }
+            if !again.isEmpty { reconnects += 1 }
+        }
     }
+    @ObservationIgnored private let tailnet: Tailnet
 
     private func pathChanged(_ now: [String]) {
         defer { lastPath = now }
+        tailnet.offline = now.first == "down"
         guard active, let lastPath, lastPath != now, now.first == "up" else { return }
         reconnect()
     }
 
     func reconnect() {
+        tailnet.wake()
         machines.forEach { $0.retry() }
         reconnects += 1
     }
@@ -45,7 +60,8 @@ final class Fleet {
     func setActive(_ on: Bool) {
         guard on != active else { return }
         active = on
-        if on { machines.forEach { $0.start() }; reconnects += 1 }
+        // The node first, so that machines wait for it and don't go round it.
+        if on { tailnet.resume(); machines.forEach { $0.start() }; reconnects += 1 }
         else { machines.forEach { $0.stop() } }
     }
 
@@ -69,14 +85,22 @@ final class Fleet {
 
     // MARK: Machines to add
 
-    /// A phone can't ask Tailscale what is on the tailnet; the machines it is
-    /// connected to can.
+    /// Signed in here, the tailnet is known. With the Tailscale app, a phone
+    /// can't ask it; the machines it is connected to can.
     private(set) var found: [Cx.MachineInfo] = []
+    private(set) var looking = false
     /// Changes when there is someone new to ask.
-    var asked: [UUID] { machines.filter { $0.state == .ready }.map(\.id) }
+    var asked: [String] { tailnet.phase == .running ? ["tailnet"] + tailnet.asked : machines.filter { $0.state == .ready }.map(\.id.uuidString) }
     var offered: [Cx.MachineInfo] { Self.offered(found, besides: machines.map(\.machine)) }
 
     func look() async {
+        looking = true
+        defer { looking = false }
+        if tailnet.phase == .running {
+            let all = await tailnet.open()
+            if !Task.isCancelled { found = all }
+            return
+        }
         let asking = machines.map { m in Task { await m.others() } }
         var all: [Cx.MachineInfo] = []
         for t in asking { all += await t.value }
@@ -88,9 +112,9 @@ final class Fleet {
     /// The open ones, each once, without those that are here by their short
     /// or full name.
     nonisolated static func offered(_ found: [Cx.MachineInfo], besides have: [Machine]) -> [Cx.MachineInfo] {
-        func short(_ s: String) -> String { s.lowercased().split(separator: ".").first.map(String.init) ?? s }
+        func short(_ s: String) -> String { Tailnet.plain(s.lowercased().split(separator: ".").first.map(String.init) ?? s) }
         var seen = Set(have.compactMap { m in if case .tailscale(let n, _) = m.way { short(n) } else { nil } })
-        return found.filter { $0.open && seen.insert(short($0.name)).inserted }
+        return found.map { var m = $0; m.name = Tailnet.plain(m.name); return m }.filter { $0.open && seen.insert(short($0.name)).inserted }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
