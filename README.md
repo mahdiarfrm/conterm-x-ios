@@ -20,7 +20,8 @@ A pane takes the size of its smallest viewer, so leaving one lets go of it.
 
 **Tailscale.** With the Tailscale app on, add the machine by its name. It has
 to be open to your devices: Settings › Machines in Conterm X on a Mac, or
-`cx tailscale on`. There is no key to set up.
+`cx tailscale on`. There is no key to set up. Once one is connected, your other
+open machines are offered too.
 
 **SSH.** Host, user, and a password or key, which stay in the Keychain. `cx`
 has to be installed there.

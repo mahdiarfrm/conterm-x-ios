@@ -70,6 +70,18 @@ func names() {
     limit.cancel(); a.close()
     check(said.contains(Data("42-61".utf8)), "\(way): types into a shell and reads it")
 
+    // Nothing gave this server an environment, and the phone sends none.
+    let e = try await m.machine.open()
+    r = .init(op: .attach, id: pane); r.size = .init(cols: 200, rows: 20)
+    _ = try await e.ask(r)
+    e.send(.input, Data("echo \"<$TERM|$HOME|${PATH:+path}>\"\r".utf8))
+    let want = Data("<xterm-256color|\(env["HOME"]!)|path>".utf8)
+    said = Data()
+    let late = Task { try await Task.sleep(for: .seconds(8)); e.close() }
+    while !said.contains(want), let (k, d) = try? await e.next() { if k == .output { said += d } }
+    late.cancel(); e.close()
+    check(said.contains(want), "\(way): a new shell has an environment", String(decoding: said.suffix(300), as: UTF8.self))
+
     // Larger than any buffer on the way.
     let big = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7 >> 2) })
     let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -92,6 +104,33 @@ func names() {
     try await m.end(id)
     await until("\(way): ended") { !m.sessions.contains { $0.id == id } }
     m.stop()
+}
+
+@MainActor func offers() async throws {
+    let info = { Cx.MachineInfo(name: $0, os: "linux", online: true, open: $1) }
+    let have = [Machine(name: "x", way: Machine.tailscale("Studio.t.ts.net")!)]
+    check(Fleet.offered([info("studio", true), info("mini", true), info("shut", false), info("mini", true)], besides: have).map(\.name) == ["mini"],
+          "offers what is open and not here, once")
+
+    func fleet(_ port: String) async -> Fleet {
+        let f = Fleet(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        f.setActive(true)
+        f.save(.init(name: "here", way: Machine.tailscale("127.0.0.1:" + port)!))
+        await until("offers: connects") { !f.asked.isEmpty }
+        await f.look()
+        return f
+    }
+    let f = await fleet(env["CX_TEST_PORT"]!)
+    check(f.found.count == 3 && f.offered.map(\.name) == ["box", "mini"], "a server names the other machines", "\(f.found)")
+    if let m = f.offered.first { f.add(m) }
+    check(f.offered.map(\.name) == ["mini"] && f.machines.last?.machine.way == .tailscale(name: "box", port: 4279), "one added is offered no more")
+    f.setActive(false)
+
+    if let old = env["CX_TEST_OLD"] {
+        let f = await fleet(old)
+        check(f.found.isEmpty && f.machines[0].state == .ready, "an older server is asked in vain, quietly")
+        f.setActive(false)
+    }
 }
 
 @MainActor func refusals() async {
@@ -119,6 +158,7 @@ layout()
 names()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
+do { try await offers() } catch { check(false, "offers", "\(error)") }
 do { try await ssh() } catch { check(false, "ssh", "\(error)") }
 print(failed == 0 ? "all passed" : "\(failed) failed")
 exit(Int32(min(failed, 100)))

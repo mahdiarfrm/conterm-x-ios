@@ -26,8 +26,10 @@ struct MachinesView: View {
                     .tint(.primary)
                     .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
                 }
+                OfferedMachines(fleet: fleet)
             }
             .overlay { if fleet.machines.isEmpty { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
+            .task(id: fleet.asked) { await fleet.look() }
             .navigationTitle("Machines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -44,6 +46,31 @@ struct MachinesView: View {
     }
     private func state(_ m: MachineModel) -> String {
         switch m.state { case .ready: "Connected"; case .connecting: "Connecting"; case .lost: "No answer" }
+    }
+}
+
+/// The user's other machines that are open to this phone, one tap from here.
+struct OfferedMachines: View {
+    let fleet: Fleet
+    var added: () -> Void = {}
+
+    var body: some View {
+        if !fleet.offered.isEmpty {
+            Section("On Your Tailnet") {
+                ForEach(fleet.offered, id: \.name) { m in
+                    Button { withAnimation { fleet.add(m) }; added() } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
+                            Text(m.name)
+                            Spacer(minLength: 8)
+                            Image(systemName: "plus").foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                    .accessibilityLabel("Add \(m.name)")
+                }
+            }
+        }
     }
 }
 
@@ -73,6 +100,7 @@ struct MachineEditor: View {
                         .pickerStyle(.segmented)
                         .listRowBackground(Color.clear).listRowInsets(.init())
                 }
+                if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
                 if way == 0 { tailscale } else { ssh }
                 Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") }
                 if let problem {
@@ -92,6 +120,7 @@ struct MachineEditor: View {
                     }
                 }
             }
+            .task(id: fleet.asked) { if machine == nil { await fleet.look() } }
             .hostKeyQuestion()
             .interactiveDismissDisabled(testing != nil)
             .onAppear(perform: fill)

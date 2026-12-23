@@ -67,6 +67,33 @@ final class Fleet {
         write()
     }
 
+    // MARK: Machines to add
+
+    /// A phone can't ask Tailscale what is on the tailnet; the machines it is
+    /// connected to can.
+    private(set) var found: [Cx.MachineInfo] = []
+    /// Changes when there is someone new to ask.
+    var asked: [UUID] { machines.filter { $0.state == .ready }.map(\.id) }
+    var offered: [Cx.MachineInfo] { Self.offered(found, besides: machines.map(\.machine)) }
+
+    func look() async {
+        let asking = machines.map { m in Task { await m.others() } }
+        var all: [Cx.MachineInfo] = []
+        for t in asking { all += await t.value }
+        if !Task.isCancelled { found = all }
+    }
+
+    func add(_ m: Cx.MachineInfo) { save(.init(name: m.name, way: .tailscale(name: m.name, port: TCPLink.port))) }
+
+    /// The open ones, each once, without those that are here by their short
+    /// or full name.
+    nonisolated static func offered(_ found: [Cx.MachineInfo], besides have: [Machine]) -> [Cx.MachineInfo] {
+        func short(_ s: String) -> String { s.lowercased().split(separator: ".").first.map(String.init) ?? s }
+        var seen = Set(have.compactMap { m in if case .tailscale(let n, _) = m.way { short(n) } else { nil } })
+        return found.filter { $0.open && seen.insert(short($0.name)).inserted }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     private func write() {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(machines.map(\.machine)).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

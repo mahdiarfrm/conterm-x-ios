@@ -109,25 +109,31 @@ final class MachineModel: Identifiable {
         return try await c.ask(.init(op: .session, id: id)).sessions?.first
     }
 
+    /// The user's other machines as this one sees them. An older server
+    /// doesn't know the question, which is no problem worth telling.
+    func others() async -> [Cx.MachineInfo] {
+        guard state == .ready, case .tailscale = machine.way, let c = try? await machine.open() else { return [] }
+        defer { c.close() }
+        return (try? await c.ask(.init(op: .machines)))?.machines ?? []
+    }
+
     // MARK: Changes
 
-    /// For a server no app has given an environment to.
-    static let environment = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "en_US.UTF-8"]
 
     func newSession(named name: String?, running command: String? = nil) async throws -> String {
         var r = Cx.Request(op: .new)
-        r.label = name; r.text = command; r.env = Self.environment
+        r.label = name; r.text = command
         guard let s = try await ask(r).session else { throw LinkError("The server made no session.") }
         return s
     }
     func newTab(in session: String, like pane: String?) async throws -> String? {
         var r = Cx.Request(op: .tab)
-        r.sessionID = session; r.env = Self.environment; r.cwd = pane.flatMap { panes[$0]?.cwd }
+        r.sessionID = session; r.cwd = pane.flatMap { panes[$0]?.cwd }
         return try await ask(r).pane
     }
     func split(_ pane: String, _ axis: Cx.Axis) async throws -> String? {
         var r = Cx.Request(op: .split, id: pane)
-        r.axis = axis; r.env = Self.environment
+        r.axis = axis
         return try await ask(r).pane
     }
     func rename(_ session: String, to name: String) async throws {
