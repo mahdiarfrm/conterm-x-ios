@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Under a terminal, in groups: on a phone the session's other terminals, and
-/// below them the keys that a keyboard on the screen lacks.
+/// Under a terminal, in one line: on a phone the session's terminals, which
+/// open as a menu, and the keys that a keyboard on the screen lacks.
 struct KeyRow: View {
     let pane: PaneModel
     let session: SessionModel
@@ -16,25 +16,10 @@ struct KeyRow: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 8) {
-                if small, !pane.composing, session.order.count > 1 {
-                    HStack(spacing: 8) {
-                        PaneStrip(session: session).modifier(Grouped())
-                        HStack(spacing: 0) {
-                            action("square.grid.2x2", "All Terminals", overview)
-                            action("plus", "New Tab", tab)
-                        }
-                        .modifier(Grouped())
-                    }
-                    .buttonStyle(KeyStyle())
-                    .transition(.opacity)
-                }
-                if pane.composing { Composer(pane: pane).transition(.opacity) } else { keys.transition(.opacity) }
-            }
+            if pane.composing { Composer(pane: pane).transition(.opacity) } else { keys.transition(.opacity) }
         }
         .animation(still ? nil : .smooth(duration: 0.2), value: typing)
         .animation(still ? nil : .smooth(duration: 0.2), value: pane.composing)
-        .animation(still ? nil : .smooth(duration: 0.2), value: session.order.count > 1)
         .padding(.horizontal, 12).padding(.top, 6).modifier(OverHome(gap: 6))
         .onAppear { typing = pane.view.isFirstResponder }
         .onChange(of: pane.id, initial: true) { pane.view.onSticky = { sticky = $0 }; sticky = pane.view.stickyModifiers }
@@ -45,11 +30,13 @@ struct KeyRow: View {
     private var keys: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                StickyKey(pane: pane, sticky: sticky, symbol: "command", label: "command", modifier: GHOSTTY_MODS_SUPER).frame(width: 44)
+                // Leads away from a terminal that can't be reached, too.
+                if small { TerminalsKey(session: session, overview: overview, tab: tab).frame(width: 44) }
                 Button { pane.composing = true } label: { KeyFace(symbol: "square.and.pencil") }.accessibilityLabel("Write a Message").frame(width: 44)
+                    .disabled(pane.state != .live)
             }
             .modifier(Grouped())
-            Keys(pane: pane, sticky: sticky, hasArrows: !small).id(pane.id).modifier(Grouped())
+            Keys(pane: pane, sticky: sticky, hasArrows: !small).id(pane.id).disabled(pane.state != .live).modifier(Grouped())
             HStack(spacing: 0) {
                 if small { ArrowKey(press: pane.press).frame(width: 44) }
                 Button { typing ? pane.view.dismissKeyboard() : pane.view.focusKeyboard() } label: {
@@ -57,15 +44,10 @@ struct KeyRow: View {
                 }
                 .accessibilityLabel(typing ? "Hide Keyboard" : "Show Keyboard").frame(width: 44)
             }
+            .disabled(pane.state != .live)
             .modifier(Grouped())
         }
         .buttonStyle(KeyStyle())
-        .disabled(pane.state != .live)
-    }
-
-    private func action(_ symbol: String, _ label: LocalizedStringKey, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: symbol).font(.subheadline.weight(.medium)).frame(width: 40, height: PaneStrip.height).contentShape(.rect) }
-            .accessibilityLabel(label)
     }
 
     /// Keys that belong together share a pill.
@@ -78,6 +60,45 @@ struct KeyRow: View {
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .background(dark ? Color(white: 0.16) : .clear, in: .capsule)
                 .overlay { Capsule().strokeBorder(dark ? Color.white.opacity(0.2) : .black.opacity(0.1), lineWidth: 0.5).allowsHitTesting(false) }
+        }
+    }
+}
+
+/// The session's terminals in a menu, by group as on the Mac, with a dot while
+/// one of the others wants the user.
+private struct TerminalsKey: View {
+    let session: SessionModel
+    let overview, tab: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private func state(_ p: String) -> Fleet.Group { .init(session.machine.panes[p]?.agent) }
+    private var calls: Fleet.Group? { session.order.filter { $0 != session.pane }.map(state).filter { $0 == .waiting || $0 == .done }.min { $0.rawValue < $1.rawValue } }
+
+    var body: some View {
+        Menu {
+            ForEach(SessionLayout.sections(session.tabs)) { section in
+                Section(section.name ?? "") {
+                    ForEach(section.tabs) { t in ForEach(t.tree.panes, id: \.self) { item($0, in: t) } }
+                }
+            }
+            Section {
+                Button("All Terminals", systemImage: "square.grid.2x2", action: overview)
+                Button("New Tab", systemImage: "plus", action: tab)
+            }
+        } label: {
+            KeyFace(symbol: "square.stack")
+                .overlay { if let calls { Circle().fill(calls.tint).frame(width: 8, height: 8).offset(x: 12, y: -11) } }
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Terminals").accessibilityValue(calls.map { Text($0.title) } ?? Text(verbatim: ""))
+    }
+
+    private func item(_ p: String, in t: SessionTab) -> some View {
+        let title = session.title(of: p, in: t), info = session.machine.panes[p]
+        return Toggle(isOn: Binding(get: { p == session.pane }, set: { _ in withAnimation(still ? nil : .snappy) { session.pane = p } })) {
+            Text(title)
+            if let place = Program.place(info, under: title) { Text(place) }
+            Image(systemName: state(p).symbol)
         }
     }
 }
@@ -104,7 +125,7 @@ private struct Keys: View {
     private static func keys(_ hasArrows: Bool) -> [Key] {
         [.init(label: "escape", symbol: "escape", usage: .keyboardEscape), .init(label: "control", symbol: "control", modifier: GHOSTTY_MODS_CTRL),
          .init(label: "tab", symbol: "arrow.right.to.line", usage: .keyboardTab), .init(label: "shift", symbol: "shift", modifier: GHOSTTY_MODS_SHIFT),
-         .init(label: "option", symbol: "option", modifier: GHOSTTY_MODS_ALT)] + (hasArrows ? arrows : []) + [
+         .init(label: "command", symbol: "command", modifier: GHOSTTY_MODS_SUPER), .init(label: "option", symbol: "option", modifier: GHOSTTY_MODS_ALT)] + (hasArrows ? arrows : []) + [
             .init(label: "return", symbol: "return", usage: .keyboardReturnOrEnter), .init(label: "paste", symbol: "doc.on.clipboard"),
             .init(label: "/"), .init(label: "-"), .init(label: "|"), .init(label: "~"),
         ]
