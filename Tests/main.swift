@@ -1,0 +1,115 @@
+import Foundation
+
+// Runs against a real cxd: scripts/test.sh starts one, and an sshd, that are
+// nobody's. Every check prints; the exit status is the number that failed.
+
+nonisolated(unsafe) var failed = 0
+func check(_ ok: Bool, _ what: String, _ more: @autoclosure () -> String = "") {
+    print(ok ? "ok    \(what)" : "FAIL  \(what)  \(more())")
+    if !ok { failed += 1 }
+}
+@MainActor func until(_ what: String, _ body: () -> Bool) async {
+    for _ in 0..<200 { if body() { return check(true, what) }; try? await Task.sleep(for: .milliseconds(50)) }
+    check(false, what, "never")
+}
+let env = ProcessInfo.processInfo.environment
+
+func layout() {
+    let json = #"{"frame":"","selectedIndex":0,"tabs":[{"title":"one","customTitle":true,"indexLabel":"1","tree":{"kind":"split","axis":"horizontal","fraction":0.3,"first":{"kind":"leaf","paneID":"A"},"second":{"kind":"split","axis":"vertical","fraction":0.5,"first":{"kind":"leaf","paneID":"B"},"second":{"kind":"leaf","paneID":"C"}}}},{"title":"two","customTitle":false,"indexLabel":"2","tree":{"kind":"leaf","paneID":"D"}}]}"#
+    var s = Cx.SessionInfo(id: "S", label: nil, title: "t", cwd: nil, tabs: 2, panes: ["A", "B", "C", "D", "E", "F"], open: true, layout: Data(json.utf8))
+    var t = SessionLayout.tabs(s, live: ["A", "B", "C", "D"])
+    check(t.map(\.tree.panes) == [["A", "B", "C"], ["D"]] && t[0].named && !t[1].named, "reads the Mac's layout")
+    t = SessionLayout.tabs(s, live: ["A", "C"])
+    check(t.count == 1 && t[0].tree == .split(axis: .horizontal, fraction: 0.3, .pane("A"), .pane("C")), "leaves out panes that are gone")
+    s.added = [.init(pane: "E", beside: "D", axis: .vertical), .init(pane: "F", cwd: "/x/web")]
+    t = SessionLayout.tabs(s, live: Set(s.panes))
+    check(t.map(\.tree.panes) == [["A", "B", "C"], ["D", "E"], ["F"]] && t[2].title == "web", "adds what was made since")
+    s.layout = Data("nonsense".utf8); s.added = nil
+    check(SessionLayout.tabs(s, live: ["A"]).map(\.tree.panes) == [["A"]], "shows panes without a layout")
+}
+func names() {
+    check(Machine.tailscale("ts://studio") == .tailscale(name: "studio", port: 4279), "takes ts:// names")
+    check(Machine.tailscale(" box.ts.net:99 ") == .tailscale(name: "box.ts.net", port: 99), "takes a port")
+    check(Machine.tailscale("fd7a::1") == .tailscale(name: "fd7a::1", port: 4279), "takes an IPv6 address")
+    check(["", "a b", "a:x", "me@box", "http://x"].allSatisfy { Machine.tailscale($0) == nil }, "refuses what is no name")
+    check(MachineModel.quoted("a'b $c") == #"'a'\''b $c'"#, "quotes for a shell")
+}
+
+@MainActor func server(_ m: MachineModel, _ way: String) async throws {
+    m.start()
+    await until("\(way): connects") { m.state == .ready }
+    let id = try await m.newSession(named: "made here")
+    await until("\(way): a new session is listed, without asking") { m.sessions.contains { $0.id == id && $0.name == "made here" } }
+    guard let pane = m.sessions.first(where: { $0.id == id })?.panes.first else { return check(false, "\(way): has a pane") }
+
+    // From outside, as an agent's hook would.
+    var r = Cx.Request(op: .report, id: pane)
+    r.agent = .init(tool: "claude", phase: .attention)
+    let c = try await m.machine.open(); _ = try await c.ask(r); c.close()
+    await until("\(way): an agent's state arrives by itself") { m.sessions.first { $0.id == id }?.agent?.phase == .attention }
+    check(Fleet.grouped(m.sessions.map { .init(machine: m.id, session: $0) }).first?.0 == .waiting, "\(way): who waits is first")
+
+    _ = try await m.split(pane, .vertical)
+    let tab = try await m.newTab(in: id, like: pane)
+    await until("\(way): split and new tab") { m.sessions.first { $0.id == id }?.panes.count == 3 }
+    if let s = try await m.session(id) {
+        let t = SessionLayout.tabs(s, live: Set(m.panes.keys))
+        check(t.count == 2 && t[0].tree.panes.count == 2 && t[1].tree.panes == [tab ?? ""], "\(way): in their places", "\(t)")
+    }
+    try await m.rename(id, to: "renamed")
+    await until("\(way): renamed") { m.sessions.first { $0.id == id }?.name == "renamed" }
+
+    // A shell, both ways.
+    let a = try await m.machine.open()
+    r = .init(op: .attach, id: pane); r.size = .init(cols: 61, rows: 20)
+    _ = try await a.ask(r)
+    a.send(.input, Data("echo $((40+2))-$COLUMNS\r".utf8))
+    var said = Data()
+    let limit = Task { try await Task.sleep(for: .seconds(8)); a.close() }
+    while !said.contains(Data("42-61".utf8)), let (k, d) = try? await a.next() { if k == .output { said += d } }
+    limit.cancel(); a.close()
+    check(said.contains(Data("42-61".utf8)), "\(way): types into a shell and reads it")
+
+    // Larger than any buffer on the way.
+    let big = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7 >> 2) })
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try big.write(to: f)
+    var last = 0.0
+    let paths = try await m.upload([("it's a photo.png", f), ("empty", URL(fileURLWithPath: "/dev/null"))]) { last = $0 }
+    check(paths.count == 2 && FileManager.default.contents(atPath: paths[0]) == big && last == 1, "\(way): sends a file", "\(paths)")
+    check(FileManager.default.contents(atPath: paths[1]) == Data(), "\(way): sends an empty file")
+
+    try await m.end(id)
+    await until("\(way): ended") { !m.sessions.contains { $0.id == id } }
+    m.stop()
+}
+
+@MainActor func refusals() async {
+    func why(_ port: String) async -> String {
+        do { _ = try await Machine(name: "", way: Machine.tailscale("127.0.0.1:" + port)!).open(); return "connected" } catch { return error.localizedDescription }
+    }
+    let closed = await why("1"), stranger = await why(env["CX_TEST_STRANGER"] ?? "1")
+    check(closed.contains("not open to your devices"), "says when the machine isn't open", closed)
+    check(stranger.contains("doesn't let"), "says when the server won't have us", stranger)
+}
+
+@MainActor func ssh() async throws {
+    guard let port = env["CX_TEST_SSH_PORT"].flatMap(Int.init), let key = env["CX_TEST_SSH_KEY"], let command = env["CX_TEST_PROXY"] else { return }
+    let login = SSHLogin(hostname: "127.0.0.1", port: port, username: NSUserName(), auth: .privateKey)
+    // The Keychain is the user's; the test hands the key over itself.
+    let answering = Task { while !Task.isCancelled { if let r = HostKeyTrust.shared.pending { HostKeyTrust.shared.resolve(r, trust: true) }; try? await Task.sleep(for: .milliseconds(20)) } }
+    defer { answering.cancel() }
+    let c = SSHConnection(address: login.address)
+    try await c.connect(.init(address: login.address, method: .privateKey(private: String(contentsOfFile: key, encoding: .utf8), public: nil, passphrase: nil)), trust: .ask)
+    await SSHLines.shared.adopt(c, for: login.id)
+    SSHLink.command = command
+    try await server(.init(.init(name: "ssh", way: .ssh(login))), "ssh")
+}
+
+layout()
+names()
+await refusals()
+do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
+do { try await ssh() } catch { check(false, "ssh", "\(error)") }
+print(failed == 0 ? "all passed" : "\(failed) failed")
+exit(Int32(min(failed, 100)))

@@ -16,6 +16,9 @@ struct ContermXApp: App {
                 else { ContentUnavailableView("The Terminal Can't Start", systemImage: "terminal", description: Text("This device doesn't support it.")) }
             }
             .tint(.primary)
+            #if DEBUG
+            .modifier(Staged())
+            #endif
         }
     }
 }

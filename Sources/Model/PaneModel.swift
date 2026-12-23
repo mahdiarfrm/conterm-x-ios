@@ -94,6 +94,9 @@ final class PaneModel: Identifiable {
             drawn = true
             state = .live
             sendSize()
+            #if DEBUG
+            Staging.live(self)
+            #endif
             while let (kind, d) = try await c.next() {
                 switch kind {
                 case .output: view.controller?.write(d)

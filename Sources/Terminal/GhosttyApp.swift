@@ -114,16 +114,14 @@ extension Ghostty {
     final class Config {
         nonisolated(unsafe) let handle: ghostty_config_t
 
-        init?(settings: [String: String] = [:]) {
+        init?(settings: [String] = []) {
             guard Ghostty.initializeOnce(), let handle = ghostty_config_new() else {
                 return nil
             }
             self.handle = handle
 
             var lines = Config.defaults
-            for (key, value) in settings.sorted(by: { $0.key < $1.key }) {
-                lines.append("\(key) = \(value)")
-            }
+            lines += settings
 
             if let url = Config.write(lines.joined(separator: "\n")) {
                 url.path.withCString { ghostty_config_load_file(handle, $0) }
@@ -143,10 +141,13 @@ extension Ghostty {
 
         deinit { ghostty_config_free(handle) }
 
-        /// Plain black or white under Ghostty's own palette, darker on white.
-        static func colors(dark: Bool) -> [String: String] {
-            dark ? ["background": "0b0b0d", "foreground": "ececf0", "cursor-color": "b48cff"]
-                 : ["background": "ffffff", "foreground": "1c1c1e", "cursor-color": "7a3ff2", "minimum-contrast": "3"]
+        /// Plain black, or white with colours dark enough to read on it.
+        static func colors(dark: Bool) -> [String] {
+            if dark { return ["background = 0b0b0d", "foreground = ececf0", "cursor-color = b48cff"] }
+            let palette = ["1c1c1e", "c4302b", "23803c", "8a6100", "1f5fbf", "8a3ab0", "0f7a80", "6e6e73",
+                           "8e8e93", "d9433d", "2f9a4b", "a67500", "2f74dd", "a04fc8", "158f96", "3a3a3c"]
+            return ["background = ffffff", "foreground = 1c1c1e", "cursor-color = 7a3ff2"]
+                + palette.enumerated().map { "palette = \($0)=#\($1)" }
         }
 
         /// Defaults for a terminal that only ever talks to a remote host.
@@ -178,6 +179,7 @@ extension Ghostty {
         private static func write(_ contents: String) -> URL? {
             let dir = FileManager.default.urls(for: .cachesDirectory,
                                                in: .userDomainMask)[0]
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent("ghostty.conf")
             do {
                 try contents.write(to: url, atomically: true, encoding: .utf8)

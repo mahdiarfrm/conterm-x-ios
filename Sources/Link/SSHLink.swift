@@ -5,7 +5,7 @@ import Foundation
 final class SSHLink: ByteLink, @unchecked Sendable {
     /// As in conterm-x, CxRemote.command: `sh` looks for the tool, whatever
     /// shell the user has.
-    static let command = """
+    nonisolated(unsafe) static var command = """
     exec sh -c 'for c in "$HOME/.local/share/conterm-x/Helpers/cx" /Applications/ContermX.app/Contents/Helpers/cx \
     "$HOME/Applications/ContermX.app/Contents/Helpers/cx" cx; do \
     p=$(command -v "$c") && exec "$p" proxy; done; exit 127'
@@ -18,7 +18,7 @@ final class SSHLink: ByteLink, @unchecked Sendable {
     private let connection: SSHConnection
     private let channel: SSHChannelID
 
-    static func open(_ login: SSHLogin, command: String = SSHLink.command) async throws -> SSHLink {
+    static func open(_ login: SSHLogin) async throws -> SSHLink {
         let c = try await SSHLines.shared.connection(login)
         let (bytes, out) = AsyncThrowingStream<Data, any Error>.makeStream()
         let id: SSHChannelID
@@ -80,6 +80,9 @@ actor SSHLines {
         open[login.id] = c
         return c
     }
+
+    /// One that was made elsewhere; for tests.
+    func adopt(_ c: SSHConnection, for id: UUID) { open[id] = c }
 
     private func lost(_ id: UUID, _ c: SSHConnection) { if open[id] === c { open[id] = nil } }
 

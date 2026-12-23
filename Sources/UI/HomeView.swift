@@ -97,6 +97,9 @@ struct HomeView: View {
                 Text("“\(i.session.name)” and what runs in its \(n == 1 ? "shell" : "\(n) shells") will stop.")
             }
             .shows(problems)
+            #if DEBUG
+            .onAppear { sheet = Staging.sheet }
+            #endif
     }
 
     @ViewBuilder private var list: some View {

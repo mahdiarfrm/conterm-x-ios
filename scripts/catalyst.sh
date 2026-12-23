@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Builds for Mac Catalyst without Xcode's help: there it runs on a Mac with no
+# simulator, and next to a server on the same machine.
+#   scripts/catalyst.sh app     build/catalyst/ContermX.app
+#   scripts/catalyst.sh test    build/catalyst/tests, which scripts/test.sh runs
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=build/catalyst; mkdir -p $OUT/lib
+SDK=$(xcrun --sdk macosx --show-sdk-path); IOS=$SDK/System/iOSSupport
+for l in GhosttyKit ssh2 ssl crypto; do
+    from=$(ls Vendor/$l.xcframework/ios-arm64/*.a); to=$OUT/lib/lib$l.a
+    [[ $to -nt $from ]] && continue
+    d=$(mktemp -d $OUT/objects.XXXX)
+    python3 scripts/retag.py "$from" "$d"
+    libtool -static -o $to "$d"/*.o 2>&1 | grep -v 'no symbols' || true
+    find "$d" -name '*.o' -delete; rmdir "$d"
+done
+build() { # output, then sources
+    local to=$1; shift
+    xcrun swiftc -swift-version 6 -D DEBUG -Onone -j 5 -module-name ContermX -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
+        -Fsystem $IOS/System/Library/Frameworks -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -Xcc -I$IOS/usr/include \
+        -import-objc-header Sources/Terminal/Bridging.h -Xcc -IVendor/include -Xcc -IVendor/GhosttyKit.xcframework/ios-arm64/Headers \
+        "$@" -L$OUT/lib -lGhosttyKit -lssh2 -lssl -lcrypto -lc++ -lresolv \
+        -framework Metal -framework QuartzCore -framework CoreText -framework IOSurface -framework UIKit -o "$to"
+}
+case "${1:-app}" in
+test) build $OUT/tests $(find Sources -name '*.swift' ! -name ContermXApp.swift) Tests/main.swift ;;
+app)
+    A=$OUT/ContermX.app/Contents; mkdir -p $A/MacOS
+    build $A/MacOS/ContermX $(find Sources -name '*.swift')
+    cat > $A/Info.plist <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.conterm-x.ios.catalyst</string><key>CFBundleExecutable</key><string>ContermX</string>
+<key>CFBundleName</key><string>Conterm X</string><key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
+</dict></plist>
+P
+    codesign -fs - $OUT/ContermX.app 2> /dev/null ;;
+esac

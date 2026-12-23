@@ -39,11 +39,7 @@ struct KeyRow: View {
                 .clipShape(.capsule)
                 .glassEffect()
                 HStack(spacing: 0) {
-                    // The system's own, so iOS doesn't ask about each paste.
-                    PasteButton(payloadType: String.self) { s in
-                        Task { @MainActor in if let t = s.first { pane.paste(t) } }
-                    }
-                    .labelStyle(.iconOnly).tint(.clear).foregroundStyle(.primary)
+                    Button { pane.view.pasteFromPasteboard() } label: { face("paste", "doc.on.clipboard") }.accessibilityLabel("Paste")
                     Button {
                         typing ? pane.view.dismissKeyboard() : pane.view.focusKeyboard()
                     } label: { face("keyboard", typing ? "keyboard.chevron.compact.down" : "keyboard") }
