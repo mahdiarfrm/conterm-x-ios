@@ -43,7 +43,7 @@ struct ScannerView: View {
     }
 }
 
-private struct Camera: UIViewRepresentable {
+struct Camera: UIViewRepresentable {
     let found: (String) -> Void
     func makeCoordinator() -> Coordinator { .init(found) }
     func makeUIView(context: Context) -> Finder {

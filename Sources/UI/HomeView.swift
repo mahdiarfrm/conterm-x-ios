@@ -5,6 +5,11 @@ struct RootView: View {
     @State private var fleet = Fleet.shared
     @State private var selected: SessionRef?
     @State private var welcome: Welcome?
+    #if DEBUG
+    @State private var splashing = !Staging.isStaged || ProcessInfo.processInfo.environment["CX_STAGE_SPLASH"] != nil
+    #else
+    @State private var splashing = true
+    #endif
     /// From a code that the camera read.
     @State private var link: MachineLink?
     @State private var columns = NavigationSplitViewVisibility.automatic
@@ -137,11 +142,13 @@ struct RootView: View {
             #if DEBUG
             if let w = Staging.welcome { welcome = await w(fleet); return }
             #endif
-            if Welcome.isDue(fleet) { welcome = .init(fleet: fleet, tailnet: .shared) }
+            // The welcome begins with the name itself.
+            if Welcome.isDue(fleet) { welcome = .init(fleet: fleet, tailnet: .shared); splashing = false }
         }
         .onChange(of: phase, initial: true) { _, p in
             // A glance at another app is not leaving; the background is.
             if p == .active { Watcher.shared.cameBack() } else if p == .background { Watcher.shared.left() }
+        .overlay { if splashing { Splash { splashing = false } } }
         }
         .onChange(of: scheme, initial: true) { app.setScheme(dark: scheme == .dark) }
         #if DEBUG

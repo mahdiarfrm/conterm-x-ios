@@ -8,6 +8,11 @@ final class Welcome: Identifiable {
 
     private(set) var page = Page.hello
     private(set) var isOver = false
+    /// The camera looks for the code that a computer shows.
+    var isScanning = false
+    /// The computer whose code was read. It may take a sign-in to reach it.
+    private(set) var scanned: UUID?
+    var scannedMachine: MachineModel? { scanned.flatMap { fleet[$0] } }
     /// Machines on the third page that are not wanted. All are, to begin with.
     private(set) var left: Set<String> = []
     @ObservationIgnored let fleet: Fleet
@@ -35,6 +40,7 @@ final class Welcome: Identifiable {
         }
     }
     func back() {
+        if isScanning { isScanning = false; return }
         switch page {
         case .hello: break
         case .connect: page = .hello
@@ -45,6 +51,19 @@ final class Welcome: Identifiable {
     /// Signing in was all that page is for.
     func signedIn() { if page == .connect { page = .machines } }
     func added() { page = .ready }
+
+    func read(_ l: MachineLink) {
+        isScanning = false
+        if let known = fleet.machines.first(where: { $0.machine.way == l.way }) { scanned = known.id } else {
+            let m = Machine(name: l.name, way: l.way)
+            fleet.save(m)
+            scanned = m.id
+        }
+        // Others that are open can still be chosen on their page.
+        if tailnet.phase == .running, page != .machines || open.isEmpty { page = open.isEmpty ? .ready : .machines }
+    }
+    /// It answered: by the Tailscale app, or since the sign-in.
+    func reached() { if page == .connect, scanned != nil { page = .ready } }
 
     func skip() {
         if tailnet.signingIn { Task { await tailnet.cancel() } }

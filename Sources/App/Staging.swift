@@ -171,17 +171,48 @@ enum Staging {
     }
     /// Steps for the whole window: "shot" writes a picture of it into the
     /// folder CX_STAGE_SHOTS; "keyboard" and "hide" take the space of a
-    /// phone's keyboard and give it back, which a Mac has none of.
+    /// phone's keyboard and give it back, which a Mac has none of. In the
+    /// terminal, "tap@x@y" touches a point, "scroll@x@y@points" drags from one
+    /// and "delete@n" is its key held.
+    /// "thread@reaching" and the like puts the welcome's thread in a place that
+    /// takes a sign-in to get to.
+    static var thread: Filament.Form?
     private static func film() async {
         var n = 0
         for await step in steps() {
             guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first, let root = window.rootViewController else { continue }
             let up = step == "keyboard"
+            let parts = step.split(separator: "@"), n0 = parts.dropFirst().compactMap { Double($0) }
+            if n0.count == parts.count - 1, !n0.isEmpty, let v = terminal(in: window) {
+                switch parts[0] {
+                case "tap": v.placeCursor(at: .init(x: n0[0], y: n0[1]))
+                case "scroll":
+                    v.controller?.movePointer(to: .init(x: n0[0], y: n0[1]))
+                    for _ in 0..<10 { v.scroll(by: n0[2] / 10) }
+                case "delete": for _ in 0..<Int(n0[0]) { v.deleteBackward() }
+                default: break
+                }
+                continue
+            }
+            if parts.first == "thread", parts.count > 1 {
+                thread = switch parts[1] {
+                case "reaching": .reaching
+                case "joined": .joined
+                case "searching": .searching
+                case "fan": .fan([true, true, false, true])
+                case "two": .fan([true, true])
+                default: nil
+                }
+            }
             switch step {
             case "fetch": Fleet.shared.machines.flatMap(\.offers).forEach { $0.fetch() }
             case "shot":
                 guard let to = ProcessInfo.processInfo.environment["CX_STAGE_SHOTS"] else { continue }
                 n += 1
+                // A Mac may show a sheet in a window of its own.
+                var top = root
+                while let p = top.presentedViewController, p.view.window != nil { top = p }
+                let window = top.view.window ?? window
                 let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
                 try? image.pngData()?.write(to: URL(fileURLWithPath: to + "/\(n).png"))
             case "keyboard", "hide":
@@ -193,6 +224,9 @@ enum Staging {
             default: break
             }
         }
+    }
+    private static func terminal(in v: UIView) -> TerminalSurfaceView? {
+        (v as? TerminalSurfaceView) ?? v.subviews.lazy.compactMap { terminal(in: $0) }.first
     }
     private static let started = Date.now
     static func apply(_ fleet: Fleet, open: (SessionRef) -> Void) async {

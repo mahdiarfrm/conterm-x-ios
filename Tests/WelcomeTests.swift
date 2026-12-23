@@ -32,6 +32,19 @@ func colours() {
     w.added(); w.next()
     check(w.isOver && !Welcome.isDue(fleet, store: store), "welcome: once")
 
+    // A code first, and the sign-in that it takes after it.
+    store.removePersistentDomain(forName: name)
+    w = Welcome(fleet: fleet, tailnet: t, store: store)
+    w.next(); w.isScanning = true
+    w.back(); check(!w.isScanning && w.page == .connect, "welcome: back from the camera is the same page")
+    let code = MachineLink(name: "Desk", host: "desk", port: 4279)
+    w.isScanning = true; w.read(code)
+    check(!w.isScanning && w.page == .connect && w.scannedMachine?.machine.name == "Desk", "welcome: a code adds its computer, and asks for the sign-in")
+    w.read(code)
+    check(fleet.machines.count == 1, "welcome: once, however often it is read")
+    w.reached(); check(w.page == .ready, "welcome: reached without one, that is all")
+    fleet.machines.forEach(fleet.remove)
+
     // Skipped in the middle of signing in.
     store.removePersistentDomain(forName: name)
     w = Welcome(fleet: fleet, tailnet: t, store: store)
@@ -64,6 +77,17 @@ func colours() {
 }
 
 @MainActor func motion() {
+    let corners = stride(from: 0.0, through: 1, by: 0.01).map { Filament.around($0, half: 100, corner: 20) }
+    check(corners.allSatisfy { max(abs($0.x), abs($0.y)) <= 100.001 && max(abs($0.x), abs($0.y)) > 92 } && abs(corners[0].x - corners[100].x) + abs(corners[0].y - corners[100].y) < 0.01
+        && zip(corners, corners.dropFirst()).allSatisfy { let d = $1 - $0; return (d * d).sum() < 100 }, "the thread closes around the camera")
+    let place = Filament.Place(left: 0, right: 400, middle: .init(x: 200, y: 240), side: 200, name: 350), thread = Filament()
+    // Turned faster than it can follow, with a finger in it, and long breaks.
+    let forms: [Filament.Form] = [.name, .apart, .reaching, .joined, .fan([true, false]), .searching, .frame, .prompt]
+    var t = 0.0
+    for i in 0..<400 { t += i % 50 == 0 ? 3 : 1.0 / 60; thread.finger = i % 3 == 0 ? .init(x: 200, y: 100) : nil; thread.advance(to: t, form: forms[i / 7 % forms.count], in: place, isBack: i % 2 == 0) }
+    thread.finger = nil
+    for _ in 0..<240 { t += 1.0 / 60; thread.advance(to: t, form: .prompt, in: place, isBack: false) }
+    check(thread.isNear(.init(x: 200, y: 240)) && !thread.isNear(.init(x: 20, y: 240)) && !thread.isNear(.init(x: 390, y: 350)), "it comes to rest where it belongs")
     let sizes = [DotLetter.large, .medium, .small, .tiny].map(\.dots.count)
     check((220...320).contains(sizes[0]) && (45...70).contains(sizes[2]) && sizes[3] < sizes[2], "the X has enough dots at every size", "\(sizes)")
     check([DotLetter.large, .medium, .small].allSatisfy { l in Set(l.dots.filter(\.leads).map(\.piece)).count == 26 }, "each piece of the sphere has a dot of the X")
