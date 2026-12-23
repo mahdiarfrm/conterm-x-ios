@@ -265,21 +265,21 @@ final class SurfaceController {
     /// here, move to extend, release to finish.
     func beginSelection(at point: CGPoint) {
         guard let handle else { return }
-        movePointer(to: point)
+        movePointer(to: point, mods: selecting)
         _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_PRESS,
-                                         GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+                                         GHOSTTY_MOUSE_LEFT, selecting)
     }
 
     /// Extend an in-progress selection to a point in view coordinates.
     func extendSelection(to point: CGPoint) {
-        movePointer(to: point)
+        movePointer(to: point, mods: selecting)
     }
 
     /// Finish the selection. What is highlighted stays highlighted.
     func endSelection() {
         guard let handle else { return }
         _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_RELEASE,
-                                         GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+                                         GHOSTTY_MOUSE_LEFT, selecting)
     }
 
     /// Drop the selection. A press and release without movement is how
@@ -296,21 +296,65 @@ final class SurfaceController {
         performBindingAction("select_all")
     }
 
-    /// Move libghostty's pointer to a point in view coordinates.
+    /// Whether the program in the terminal has asked for the mouse.
+    var isMouseCaptured: Bool { handle.map(ghostty_surface_mouse_captured) ?? false }
+
+    /// With shift the mouse is the terminal's, also when a program has asked
+    /// for it: a press and hold selects text everywhere.
+    private var selecting: ghostty_input_mods_e { isMouseCaptured ? GHOSTTY_MODS_SHIFT : GHOSTTY_MODS_NONE }
+
+    /// Move libghostty's pointer to a point in view coordinates. In points,
+    /// unlike a scroll: libghostty applies the scale to a position itself.
     ///
-    /// Points in, pixels out, for the reason `scroll(byPoints:)` documents at
-    /// length: libghostty divides the position by `size.cell.width`, which is
-    /// in device pixels because that is the unit `ghostty_surface_set_size`
-    /// was given. Passing points selects the wrong cell by the scale factor,
-    /// which on a 3x phone is a selection that starts two thirds of the way
-    /// up the screen from where the finger is.
-    private func movePointer(to point: CGPoint) {
+    /// A program that has the mouse is told where it scrolls, and libghostty
+    /// sends it nothing for a pointer outside the view, where it starts out.
+    func movePointer(to point: CGPoint, mods: ghostty_input_mods_e = GHOSTTY_MODS_NONE) {
         guard let handle else { return }
-        let scale = Double(view.contentScaleFactor)
-        ghostty_surface_mouse_pos(handle,
-                                  Double(point.x) * scale,
-                                  Double(point.y) * scale,
-                                  GHOSTTY_MODS_NONE)
+        let b = view.bounds
+        ghostty_surface_mouse_pos(handle, min(max(1, point.x), max(1, b.width - 1)), min(max(1, point.y), max(1, b.height - 1)), mods)
+    }
+
+    /// A click: for the program that has the mouse, or to move the cursor of a
+    /// shell that marks its prompt.
+    func click(at point: CGPoint) {
+        guard let handle else { return }
+        movePointer(to: point)
+        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+    }
+
+    /// The cell a point is in, and the one the cursor is in.
+    func cells(at point: CGPoint) -> (tap: Cell, cursor: Cell)? {
+        guard let handle else { return nil }
+        let size = ghostty_surface_size(handle), scale = view.contentScaleFactor
+        let w = CGFloat(size.cell_width_px) / scale, h = CGFloat(size.cell_height_px) / scale
+        guard w > 0, h > 0, size.columns > 0, size.rows > 0 else { return nil }
+        // The middle of the cursor's cell, and its lower edge.
+        var x = 0.0, y = 0.0, a = 0.0, b = 0.0
+        ghostty_surface_ime_point(handle, &x, &y, &a, &b)
+        // The space around the cells is less than one of them high, and may
+        // be wider than one.
+        let row = Int(y / h) - 1, left = (Self.padding + w / 2)
+        let column = Int(((x - left) / w).rounded())
+        let tap = Cell(x: column + Int(((point.x - x) / w + 0.5).rounded(.down)), y: row + 1 + Int(((point.y - y) / h).rounded(.down)))
+        return (.init(x: min(max(0, tap.x), Int(size.columns) - 1), y: min(max(0, tap.y), Int(size.rows) - 1)), .init(x: column, y: row))
+    }
+    struct Cell: Equatable { var x, y: Int }
+    /// `window-padding-x` of the configuration.
+    static let padding: CGFloat = 12
+
+    /// One row of what is shown.
+    func line(_ row: Int) -> String? {
+        guard let handle, row >= 0, row < gridSize.rows else { return nil }
+        var s = ghostty_selection_s()
+        s.top_left = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: UInt32(row))
+        s.bottom_right = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(max(0, gridSize.columns - 1)), y: UInt32(row))
+        s.rectangle = false
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(handle, s, &text) else { return nil }
+        defer { ghostty_surface_free_text(handle, &text) }
+        guard let p = text.text else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(text.text_len)), as: UTF8.self)
     }
 
     /// Scroll the terminal by a pixel delta.
@@ -365,6 +409,8 @@ final class SurfaceController {
                                  UInt32(bounds.height * scale))
         return true
     }
+
+    var cellWidth: CGFloat { handle.map { CGFloat(ghostty_surface_size($0).cell_width_px) / view.contentScaleFactor } ?? 0 }
 
     /// The row of the cursor, in points of the view.
     var cursor: PaneModel.Cursor? {

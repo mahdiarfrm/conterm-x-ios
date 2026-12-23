@@ -21,6 +21,23 @@ import SwiftUI
     let tree = PaneTree.split(axis: .horizontal, fraction: 0.5, .pane("A"), .split(axis: .vertical, fraction: 0.25, .pane("B"), .pane("C")))
     check(tree.top(of: "A", in: 401) == 0 && tree.top(of: "B", in: 401) == 0 && tree.top(of: "C", in: 401) == 101, "knows where a split begins")
 
+    let rule = String(repeating: "─", count: 30)
+    let box = ["step 1", rule, "❯ hello brave new world", "  second line", "  日本 x", rule, "  auto mode on"]
+    func move(_ x: Int, _ y: Int, _ tx: Int, _ ty: Int, in rows: [String]) -> Int? {
+        CursorMove.steps(from: .init(x: x, y: y), to: .init(x: tx, y: ty)) { rows.indices.contains($0) ? rows[$0] : nil }
+    }
+    check(move(12, 3, 8, 2, in: box) == -26 && move(8, 2, 12, 3, in: box) == 26, "a tap moves the cursor between an input's rows")
+    check(move(8, 2, 28, 2, in: box) == 15 && move(8, 2, 0, 2, in: box) == -6, "and never past an end")
+    check(move(2, 4, 6, 4, in: box) == 2 && move(24, 2, 22, 2, in: box) == -2, "wide characters are one, a space at the end counts")
+    check(move(8, 2, 3, 0, in: box) == nil && move(8, 2, 3, 6, in: box) == nil, "outside of the input nothing moves")
+    check(move(5, 1, 3, 1, in: ["out", "❯ make"]) == -2 && move(5, 1, 1, 0, in: ["out", "❯ make"]) == nil && move(3, 0, 1, 0, in: ["output"]) == nil, "without a frame only the prompt's row is one")
+
+    var held = StandInText()
+    let end = held.text(held.length - 6..<held.length)
+    check(end.count == 6 && !end.contains(" ") && end.contains("-"), "the keyboard sees words before the cursor", end)
+    for _ in 0..<5000 { held.deleted(1) }
+    check(!held.text(held.length - 1..<held.length).isEmpty, "and still does after a long delete")
+
     typealias Side = ArrowKey.Side
     check(ArrowKey.side(.init(width: 3, height: -4), was: nil) == nil, "the middle of the arrow key is no arrow")
     check(ArrowKey.side(.init(width: 3, height: -14), was: nil) == .up && ArrowKey.side(.init(width: -20, height: 2), was: .up) == .left, "its sides are")

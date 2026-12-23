@@ -3,8 +3,8 @@ import Observation
 import UIKit
 
 /// One pane's terminal here, and its connection to the shell over there.
-/// It is attached only while it is shown: all who show a pane share the size
-/// of the smallest.
+/// It is attached only while it is shown: a pane has one size for all who show
+/// it, that of the terminal in use.
 @MainActor @Observable
 final class PaneModel: Identifiable {
     enum State: Equatable { case connecting, live, ended(Int32), lost(String) }

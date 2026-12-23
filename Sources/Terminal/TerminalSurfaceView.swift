@@ -20,6 +20,17 @@ import os
 ///    make a new one.
 final class TerminalSurfaceView: UIView {
 
+    // For the keyboard; see `UITextInput` below.
+    var standIn = StandInText()
+    var marked: Range<Int>?
+    var composed = ""
+    var floated: CGFloat?
+    weak var inputDelegate: UITextInputDelegate?
+    lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    /// Touches took the cursor to the start of the input, and not a program
+    /// that shows a suggestion there.
+    private var wentToStart = false
+
     /// libghostty adds its own `CAMetalLayer` as a sublayer, so this view's
     /// own layer stays a plain one.
     private(set) var controller: SurfaceController?
@@ -150,7 +161,7 @@ final class TerminalSurfaceView: UIView {
         // appears and the surface is read-only — which looks exactly like a
         // broken keyboard rather than a missing gesture.
         isUserInteractionEnabled = true
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
 
@@ -281,7 +292,7 @@ final class TerminalSurfaceView: UIView {
     @objc private func swipedLeft() { MainActor.assumeIsolated { onSwipe?(1) } }
     @objc private func swipedRight() { MainActor.assumeIsolated { onSwipe?(-1) } }
 
-    @objc private func handleTap() {
+    @objc private func handleTap(_ tap: UITapGestureRecognizer) {
         if caught { return }
         MainActor.assumeIsolated { onFocus?() }
         // A tap on a highlighted terminal means "done with that", the way it
@@ -290,7 +301,32 @@ final class TerminalSurfaceView: UIView {
             controller?.clearSelection()
             return
         }
+        MainActor.assumeIsolated { placeCursor(at: tap.location(in: self)) }
         focusKeyboard()
+    }
+
+    /// Takes the cursor to where the finger was, by whatever way the program
+    /// has for it.
+    func placeCursor(at point: CGPoint) {
+        guard let controller else { return }
+        if !controller.isMouseCaptured, let (tap, cursor) = controller.cells(at: point),
+           let n = CursorMove.steps(from: cursor, to: tap, line: controller.line) {
+            // In an empty input is a suggestion, which the right arrow takes.
+            if n > 0, cursor.x <= 2, !wentToStart { return }
+            moveCursor(by: n)
+            wentToStart = cursor.x + n <= 2 && tap.y <= cursor.y
+            return
+        }
+        controller.click(at: point)
+        // Two in a row are a double click, which selects a word.
+        if controller.hasSelection { presentEditMenu(at: point) }
+    }
+
+    func moveCursor(by n: Int) {
+        guard let controller, n != 0, let key = TerminalKeyMap.press(n < 0 ? .keyboardLeftArrow : .keyboardRightArrow, mods: GHOSTTY_MODS_NONE) else { return }
+        var up = key
+        up.action = GHOSTTY_ACTION_RELEASE
+        for _ in 0..<min(abs(n), 4000) { controller.send(key: key); controller.send(key: up) }
     }
 
     // MARK: - Selection
@@ -385,6 +421,7 @@ final class TerminalSurfaceView: UIView {
             case .began:
                 lastPanY = 0
                 flickVelocity = 0
+                controller?.movePointer(to: pan.location(in: self))
             case .changed:
                 // In the window: the view itself may move with the finger.
                 let y = pan.translation(in: window).y
@@ -440,7 +477,7 @@ final class TerminalSurfaceView: UIView {
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { MainActor.assumeIsolated { controller?.setFocus(true) } }
+        if ok { MainActor.assumeIsolated { standIn.refill(); controller?.setFocus(true) } }
         return ok
     }
 
@@ -453,12 +490,16 @@ final class TerminalSurfaceView: UIView {
 
 // MARK: - Software keyboard
 
-extension TerminalSurfaceView: UIKeyInput {
+extension TerminalSurfaceView {
     var hasText: Bool { true }
 
     func insertText(_ text: String) {
         MainActor.assumeIsolated {
             guard let controller else { return }
+            wentToStart = false
+            // Typed over what the keyboard had selected.
+            if let m = marked { marked = nil; delete(m.count) }
+            standIn.typed(text.utf16.count)
             // A latched modifier has to go through the *key* path. Sending
             // the control byte as text would hand it to ghostty's paste
             // encoder, which replaces Ctrl-C, Ctrl-Z, ESC and friends with
@@ -525,6 +566,19 @@ extension TerminalSurfaceView: UIKeyInput {
     }
 
     func deleteBackward() {
+        let n = marked?.count ?? 1
+        marked = nil
+        // One that is latched is for a single press.
+        delete(stickyModifiers == GHOSTTY_MODS_NONE ? n : 1)
+    }
+    func delete(_ n: Int) {
+        standIn.deleted(n)
+        wentToStart = false
+        // Never more than a word: the keyboard counts in a text of its own.
+        for _ in 0..<min(n, 3) { backspace() }
+    }
+
+    private func backspace() {
         // Not `send("\u{7f}")`: DEL is one of the bytes ghostty's paste
         // encoder replaces with a space, so the software keyboard's delete
         // key would type a space instead of erasing one.
@@ -556,6 +610,9 @@ extension TerminalSurfaceView: UIKeyInput {
         get { .no } set { _ = newValue }
     }
     var smartDashesType: UITextSmartDashesType {
+        get { .no } set { _ = newValue }
+    }
+    var inlinePredictionType: UITextInlinePredictionType {
         get { .no } set { _ = newValue }
     }
     var spellCheckingType: UITextSpellCheckingType {
