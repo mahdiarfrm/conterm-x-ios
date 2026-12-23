@@ -32,12 +32,14 @@ extension Fleet.Group {
 
 struct StateMark: View {
     let group: Fleet.Group
-    @Environment(\.accessibilityReduceMotion) private var still
+    var size: CGFloat = 24
     var body: some View {
-        Image(systemName: group.symbol)
-            .symbolEffect(.variableColor.iterative, options: .repeat(.continuous), isActive: group == .working && !still)
-            .foregroundStyle(group.tint)
-            .frame(width: 28)
+        Group {
+            if group == .working { DotSphere(size: size) }
+            else { Image(systemName: group.symbol).foregroundStyle(group.tint) }
+        }
+        .frame(width: max(28, size))
+        .accessibilityElement()
             .accessibilityLabel(Text(group.title))
     }
 }

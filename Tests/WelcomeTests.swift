@@ -62,3 +62,25 @@ func colours() {
     check(!Welcome.isDue(fleet, store: used), "welcome: not for who has machines")
     await t.signOut()
 }
+
+@MainActor func motion() {
+    let p = GlassX.Form.period, times = stride(from: 0, to: p, by: 0.05)
+    let length = { (f: GlassX.Form) in f.a.upperBound - f.a.lowerBound + f.b.upperBound - f.b.lowerBound }
+    check(times.allSatisfy { length(.at($0)) > 0.15 }, "the X never leaves the loop empty", "\(times.map { length(.at($0)) }.min()!)")
+    let a = GlassX.Form.at(p - 0.001), b = GlassX.Form.at(0)
+    check(abs(a.b.lowerBound - b.b.lowerBound) < 0.02 && length(a) - length(b) < 0.02, "the loop has no seam")
+    let turned = DotCube.dots(at: DotCube.turning - 0.0001, round: true), start = DotCube.dots(at: 0, round: true)
+    check(turned.allSatisfy { d in start.contains { abs($0.x - d.x) < 0.01 && abs($0.y - d.y) < 0.01 } }, "neither has the sphere")
+}
+
+@MainActor func output() async throws {
+    let m = MachineModel(.init(name: "out", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!))
+    m.start(); defer { m.stop() }
+    await until("output: connects") { m.state == .ready }
+    let id = try await m.newSession(named: "printing")
+    await until("output: the session is listed") { m.sessions.contains { $0.id == id } }
+    guard let pane = m.sessions.first(where: { $0.id == id })?.panes.first else { return check(false, "output: has a pane", "none") }
+    try await m.answer("echo one-$((40+2)); sleep 5", in: pane)
+    await until("output: the row is told its last line") { m.panes[pane]?.line == "one-42" && m.panes[pane]?.changed != nil }
+    try await m.end(id)
+}

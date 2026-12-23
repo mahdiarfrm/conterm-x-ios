@@ -17,7 +17,8 @@ final class PaneModel: Identifiable {
     @ObservationIgnored private let machine: MachineModel
     @ObservationIgnored private var channel: CxChannel?
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var drawn = false
+    /// It has shown the terminal before; that stays while it reconnects.
+    private(set) var drawn = false
 
     init(_ id: String, on machine: MachineModel, app: Ghostty.App) {
         self.id = id

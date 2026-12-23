@@ -7,6 +7,12 @@ struct SessionView: View {
     let machine: MachineModel
     let fleet: Fleet
     @Binding var selected: SessionRef?
+    /// To the list, or on a wide screen, to the list beside.
+    let back: () -> Void
+    let showsBack: Bool
+    @State private var isOpen = false
+    @State private var renaming = false
+    @State private var name = ""
     @State private var model: SessionModel
     @State private var problems = Problems()
     @State private var photos: [PhotosPickerItem] = []
@@ -18,9 +24,10 @@ struct SessionView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
 
-    init(ref: SessionRef, machine: MachineModel, app: Ghostty.App, fleet: Fleet, selected: Binding<SessionRef?>) {
+    init(ref: SessionRef, machine: MachineModel, app: Ghostty.App, fleet: Fleet, selected: Binding<SessionRef?>, showsBack: Bool = true, back: @escaping () -> Void) {
         self.ref = ref; self.machine = machine; self.fleet = fleet
         _selected = selected
+        self.back = back; self.showsBack = showsBack
         _model = State(initialValue: SessionModel(ref, on: machine, app: app))
     }
 
@@ -34,15 +41,20 @@ struct SessionView: View {
         content
             .background(Color(uiColor: .terminal).ignoresSafeArea())
             .navigationTitle(model.name)
-            .navigationSubtitle(title == model.name ? "" : title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarTitleMenu { tabMenu }
-            .toolbar { toolbar }
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .alert("Rename Session", isPresented: $renaming) {
+                TextField("Name", text: $name)
+                Button("Rename") { let new = name; problems.run { try await machine.rename(ref.session, to: new) } }
+                Button("Cancel", role: .cancel) {}
+            }
             .task(id: machine.revision) { await model.load() }
             .onChange(of: shown, initial: true) { _, s in attach(s) }
             .onChange(of: fleet.reconnects) { model.restart(shown) }
             .onChange(of: phase) { _, p in if p == .background { model.leave() } }
             .onDisappear { model.leave() }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["CX_STAGE_PANEL"] != nil { try? await Task.sleep(for: .seconds(2)); withAnimation(.spring) { isOpen = true } } }
+            #endif
             .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
             .onChange(of: photos) { _, p in if !p.isEmpty { photos = []; send(p) } }
             .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
@@ -63,7 +75,21 @@ struct SessionView: View {
     }
     private var lost: Bool { if let p = model.pane, case .lost = model.model(p).state { true } else { false } }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        terminal
+            // The terminal keeps clear of both pills, so nothing typed is ever
+            // under one. Open, the upper one lies over it.
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 52) }
+            .overlay { if isOpen { Color.black.opacity(0.001).onTapGesture { shut() }.ignoresSafeArea().accessibilityHidden(true) } }
+            .overlay(alignment: .top) {
+                SessionPill(model: model, machine: machine, uploading: uploading, showsBack: showsBack, backSymbol: width == .regular ? "sidebar.left" : "chevron.backward",
+                            back: back, actions: actions, isOpen: $isOpen)
+                    .padding(.top, 2)
+            }
+    }
+    private func shut() { withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.18)) { isOpen = false } }
+
+    @ViewBuilder private var terminal: some View {
         if let pane = model.pane, let tab = model.tab {
             Group {
                 if width == .regular {
@@ -76,81 +102,29 @@ struct SessionView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 KeyRow(pane: model.model(pane)).id(pane)
             }
-            .overlay(alignment: .top) { notice(model.model(pane)) }
+            .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
-            ContentUnavailableView("Can't Open the Session", systemImage: "terminal", description: Text(p))
+            ContentUnavailableView {
+                VStack(spacing: 14) { GlassX(size: 96, phase: .failed); Text("Can’t Open the Session") }
+            } description: { Text(p) } actions: { Button("Try Again") { Task { await model.load() } }.buttonStyle(.glass) }
         } else if model.loaded {
             ContentUnavailableView {
                 Label("No Terminals", systemImage: "terminal")
             } description: { Text("All of its shells have ended.") } actions: {
-                Button("New Terminal") { problems.run { try await model.newTab() } }.buttonStyle(.glassProminent)
+                Button("New Terminal") { problems.run { try await model.newTab() } }.buttonStyle(.glass)
             }
-        } else { ProgressView() }
-    }
-
-    @ViewBuilder private func notice(_ p: PaneModel) -> some View {
-        let text: String? = switch p.state {
-        case .lost: "Reconnecting"
-        case .ended(let code): code == 0 ? "This shell has ended" : "This shell has ended with \(code)"
-        default: uploading.map { "Sending \(Int($0 * 100))%" }
-        }
-        if let text {
-            Text(text).font(.subheadline.weight(.medium)).monospacedDigit()
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .glassEffect()
-                .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
+        } else {
+            VStack(spacing: 18) { GlassX(size: 116); Text("Connecting to \(machine.machine.name)").font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 60, alignment: .top) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var title: String {
-        guard let pane = model.pane, let tab = model.tab else { return "" }
-        return model.title(of: pane, in: tab)
-    }
-
-    @ViewBuilder private var tabMenu: some View {
-        Section(model.name) {
-            Picker("Terminal", selection: Binding(get: { model.pane ?? "" }, set: { model.pane = $0 })) {
-                ForEach(model.tabs) { tab in
-                    ForEach(tab.tree.panes, id: \.self) { p in
-                        Label(model.title(of: p, in: tab), systemImage: symbol(p, in: tab)).tag(p)
-                    }
-                }
-            }
-            .pickerStyle(.inline)
-        }
-    }
-    private func symbol(_ p: String, in tab: SessionTab) -> String {
-        if let a = machine.panes[p]?.agent { return Fleet.Group(a).symbol }
-        return tab.tree.panes.count > 1 ? "rectangle.split.2x1" : "terminal"
-    }
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if model.order.count > 1, width == .compact {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu { tabMenu } label: {
-                    Text("\((model.order.firstIndex(of: model.pane ?? "") ?? 0) + 1) of \(model.order.count)").monospacedDigit()
-                }
-                .accessibilityLabel("Switch terminal")
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu("Session", systemImage: "ellipsis") {
-                Section {
-                    Button("New Tab", systemImage: "plus") { problems.run { try await model.newTab() } }
-                    Button("Split Right", systemImage: "rectangle.split.2x1") { problems.run { try await model.split(.horizontal) } }
-                    Button("Split Down", systemImage: "rectangle.split.1x2") { problems.run { try await model.split(.vertical) } }
-                }
-                Section {
-                    Button("Send Photos", systemImage: "photo") { pickingPhotos = true }
-                    Button("Send Files", systemImage: "doc") { pickingFiles = true }
-                }
-                .disabled(uploading != nil)
-                if let pane = model.pane {
-                    Button("Close Terminal", systemImage: "xmark", role: .destructive) { closing = pane }
-                }
-            }
-        }
+    private var actions: SessionPill.Actions {
+        .init(tab: { problems.run { try await model.newTab() } },
+              right: { problems.run { try await model.split(.horizontal) } },
+              down: { problems.run { try await model.split(.vertical) } },
+              photos: { pickingPhotos = true }, files: { pickingFiles = true },
+              close: { closing = model.pane }, rename: { name = model.name; renaming = true })
     }
 
     private func attach(_ s: Set<String>) {
@@ -201,7 +175,6 @@ struct PaneView: View {
     let model: PaneModel
     var body: some View {
         Surface(view: model.view)
-            .overlay { if model.state == .connecting, model.title == nil { ProgressView() } }
             .accessibilityLabel(model.title ?? "Terminal")
     }
     private struct Surface: UIViewRepresentable {

@@ -1,4 +1,4 @@
-// Copied from conterm-x, Sources/CxCore/Protocol.swift at 0fd9065. Change it
+// Copied from conterm-x, Sources/CxCore/Protocol.swift at 5470204. Change it
 // there and copy it again; the two must agree.
 
 import Foundation
@@ -52,6 +52,8 @@ public enum Cx {
                                                       new, tab, split, run, wait, report, show, focus, watch, rename, act,
                                                       // The server itself.
                                                       server, stop, tailnet, machines, clients,
+                                                      // The Tailscale built in here.
+                                                      node, login, logout,
                                                       // A pane's name; a page or file for whoever is looking.
                                                       label, browse,
                                                       // The connection becomes a CxStream.
@@ -88,6 +90,8 @@ public enum Cx {
         /// `tailnet`: who else may come in.
         public var allow: [String]?
         /// `tailnet`: turn it on or off. `stop`: even with shells running.
+        /// `login`: false to give up on one that waits. `watch`: `output`
+        /// events too.
         public var on: Bool?
         public init(op: Op, id: String? = nil) { self.op = op; self.id = id }
     }
@@ -137,6 +141,9 @@ public enum Cx {
                  browse, connection
             /// `command`: something the app is to do, by its name in `CxActions`.
             case act
+            /// A pane printed something. At most one every two seconds for each
+            /// pane, and only to a `watch` with `on` set.
+            case output
         }
         public var event: Kind
         public var pane: String?
@@ -149,6 +156,9 @@ public enum Cx {
         public var placement: Placement?
         public var label: String?
         public var text: String?
+        /// `output`: `line` and `changed` of the pane.
+        public var line: String?
+        public var changed: Double?
         public init(_ event: Kind, pane: String? = nil, session: String? = nil) {
             self.event = event; self.pane = pane; self.session = session
         }
@@ -173,6 +183,10 @@ public enum Cx {
         public var label: String?
         /// How many terminals show it.
         public var viewers: Int?
+        /// The last line of output on its screen, without the waiting prompt.
+        public var line: String?
+        /// When it last printed something, in seconds since 1970.
+        public var changed: Double?
         public init(id: String, pid: Int32, size: Size, attached: Bool,
                     cwd: String?, title: String?, created: Date) {
             self.id = id; self.pid = pid; self.size = size; self.attached = attached
@@ -224,9 +238,29 @@ public enum Cx {
         public var port: UInt16
         public var allow: [String]
         public var problem: String?
-        public init(on: Bool, listening: Bool, name: String?, addresses: [String], port: UInt16, allow: [String], problem: String?) {
+        /// Which Tailscale this machine is on: `built-in`, `installed` or none.
+        public var uses: String?
+        public init(on: Bool, listening: Bool, name: String?, addresses: [String], port: UInt16, allow: [String], problem: String?, uses: String? = nil) {
             self.on = on; self.listening = listening; self.name = name; self.addresses = addresses
-            self.port = port; self.allow = allow; self.problem = problem
+            self.port = port; self.allow = allow; self.problem = problem; self.uses = uses
+        }
+    }
+    /// The Tailscale built in here, and how far signing in to it has come.
+    public struct NodeInfo: Codable, Sendable, Equatable {
+        /// This copy came with it.
+        public var available: Bool
+        public var signedIn: Bool
+        /// A login is under way.
+        public var signingIn: Bool
+        public var state: TailNode.State
+        public var loginURL: String?
+        public var name: String?
+        public var account: String?
+        public var problem: String?
+        public init(available: Bool, signedIn: Bool, signingIn: Bool, state: TailNode.State, loginURL: String? = nil,
+                    name: String? = nil, account: String? = nil, problem: String? = nil) {
+            self.available = available; self.signedIn = signedIn; self.signingIn = signingIn; self.state = state
+            self.loginURL = loginURL; self.name = name; self.account = account; self.problem = problem
         }
     }
     /// Another of the user's machines, for one that can't ask Tailscale itself.
@@ -280,6 +314,7 @@ public enum Cx {
         public var server: ServerInfo?
         public var clients: [ClientInfo]?
         public var machines: [MachineInfo]?
+        public var node: NodeInfo?
         public init(ok: Bool, error: String? = nil) { self.ok = ok; self.error = error }
     }
 

@@ -4,7 +4,7 @@
 # CONTERM_X is the folder of that repository, by default next to this one.
 #   scripts/build-tailnet.sh           builds it
 #   scripts/build-tailnet.sh vendor    takes what is built there already
-#   scripts/build-tailnet.sh licences  writes the notices of what is in it
+#   scripts/build-tailnet.sh licences  updates NOTICE.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
 X=${CONTERM_X:-$PWD/../conterm-x}; B=$X/.build-tailnet; FW=Vendor/cxtailnet.xcframework

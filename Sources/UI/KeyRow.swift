@@ -3,6 +3,7 @@ import SwiftUI
 /// The keys a phone's keyboard lacks, on one piece of glass above it.
 struct KeyRow: View {
     let pane: PaneModel
+    @State private var more = [false, true]
     @State private var sticky = GHOSTTY_MODS_NONE
     @State private var typing = false
     @Environment(\.horizontalSizeClass) private var width
@@ -35,9 +36,18 @@ struct KeyRow: View {
                                 .buttonRepeatBehavior(k.symbol?.hasPrefix("arrow") == true ? .enabled : .disabled) }
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.leading, 6).padding(.trailing, 20)
                 }
                 .scrollIndicators(.hidden)
+                // Keys fade out at an edge with more behind it.
+                .onScrollGeometryChange(for: [Bool].self) { [$0.contentOffset.x > 2, $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 2] } action: { more = $1 }
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [.black.opacity(more[0] ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 34)
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(more[1] ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 34)
+                    }
+                }
                 .clipShape(.capsule)
                 .glassEffect()
                 HStack(spacing: 0) {

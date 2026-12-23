@@ -74,7 +74,7 @@ final class TCPLink: ByteLink, @unchecked Sendable {
         } onCancel: { connection.cancel() }
     }
 
-    static let shut = LinkError("It is there, but not open to your devices. On it, turn on Settings › Machines › Open to my devices.")
+    static let shut = LinkError("Not open to your devices")
     static func explain(_ e: NWError?) -> LinkError {
         switch e {
         case .posix(.ECONNREFUSED): shut

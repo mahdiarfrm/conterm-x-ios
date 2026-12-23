@@ -72,7 +72,7 @@ struct OfferedMachines: View {
             if tailnet.phase == .running {
                 Section {
                     if fleet.looking {
-                        HStack(spacing: 12) { ProgressView().frame(width: 28); Text("Looking for your machines") }
+                        HStack(spacing: 12) { GlassX(size: 24).frame(width: 28); Text("Looking for your machines") }
                     } else {
                         Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(.secondary)
                         Button("Look Again") { Task { await fleet.look() } }
@@ -327,10 +327,11 @@ struct SettingsView: View {
                 Section {
                     Button("Show the Welcome Again") { welcoming = true }
                     NavigationLink("Licences") { NoticesView() }
+                    Wordmark(height: 40).frame(maxWidth: .infinity).padding(.vertical, 8)
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL. Tailscale’s own library, under its BSD licence; this app isn’t made by Tailscale.") }
             }
-            .fullScreenCover(isPresented: $welcoming) { WelcomeView(.init(fleet: .shared, tailnet: tailnet)) }
+            .fullScreenCover(isPresented: $welcoming) { WelcomeView(.init(fleet: .shared, tailnet: tailnet)) { welcoming = false } }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } } }

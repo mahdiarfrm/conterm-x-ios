@@ -60,13 +60,23 @@ final class MachineModel: Identifiable {
         try await withTaskCancellationHandler {
             defer { c.close() }
             // Watching first, so nothing falls between it and the lists.
-            _ = try await c.ask(.init(op: .watch))
+            var w = Cx.Request(op: .watch); w.on = true
+            _ = try await c.ask(w)
             try await load()
             state = .ready
-            while let (kind, _) = try await c.next() { if kind == .event { refresh() } }
+            while let (kind, data) = try await c.next() {
+                guard kind == .event else { continue }
+                // Output comes often and changes one row only.
+                if let e = try? JSONDecoder().decode(Cx.Event.self, from: data), e.event == .output { printed(e) } else { refresh() }
+            }
             try Task.checkCancellation()
             throw LinkError("The connection was lost.")
         } onCancel: { c.close() }
+    }
+
+    private func printed(_ e: Cx.Event) {
+        guard let id = e.pane, panes[id] != nil else { return }
+        panes[id]?.line = e.line; panes[id]?.changed = e.changed
     }
 
     /// Events come in bursts; one question answers them.

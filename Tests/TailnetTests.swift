@@ -82,7 +82,7 @@ func tailnetNames() {
 
     func why(_ name: String) async -> String { do { try await Machine(name: "", way: Machine.tailscale(name)!).open().close(); return "connected" } catch { return error.localizedDescription } }
     let shut = await why("shut"), away = await why("away"), nobody = await why("nobody"), wary = await why("wary")
-    check(shut.contains("not open to your devices") && away.contains("offline") && nobody.contains("No machine") && wary.contains("doesn't let"), "tailnet: says why not", "\(shut) \(away) \(nobody) \(wary)")
+    check(shut.contains("Not open to your devices") && away.contains("offline") && nobody.contains("No machine") && wary.contains("doesn't let"), "tailnet: says why not", "\(shut) \(away) \(nobody) \(wary)")
 
     // All that is asked of a machine, over it.
     f.peers = [FakeTailnet.peer("studio-cx", "100.64.0.2", os: "macOS")]
@@ -227,7 +227,7 @@ func footprint() -> Double {
     if let m = fleet.offered.first { fleet.add(m) }
     await until("real: one tap adds and connects it") { fleet.machines.first?.state == .ready }
     do { try await Machine(name: "", way: Machine.tailscale("shut")!).open().close(); check(false, "real: shut") }
-    catch { check(error.localizedDescription.contains("not open to your devices"), "real: says that one is shut", error.localizedDescription) }
+    catch { check(error.localizedDescription.contains("Not open to your devices"), "real: says that one is shut", error.localizedDescription) }
     fleet.setActive(false)
     let m = MachineModel(.init(name: "studio", way: Machine.tailscale("studio")!))
     try await server(m, "real")

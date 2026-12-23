@@ -140,7 +140,7 @@ func names() {
         do { _ = try await Machine(name: "", way: Machine.tailscale("127.0.0.1:" + port)!).open(); return "connected" } catch { return error.localizedDescription }
     }
     let closed = await why("1"), stranger = await why(env["CX_TEST_STRANGER"] ?? "1")
-    check(closed.contains("not open to your devices"), "says when the machine isn't open", closed)
+    check(closed.contains("Not open to your devices"), "says when the machine isn't open", closed)
     check(stranger.contains("doesn't let"), "says when the server won't have us", stranger)
 }
 
@@ -182,9 +182,11 @@ layout()
 names()
 tailnetNames()
 colours()
+motion()
 await welcome()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
+do { try await output() } catch { check(false, "output", "\(error)") }
 do { try await offers() } catch { check(false, "offers", "\(error)") }
 do { try await tailnet() } catch { check(false, "tailnet", "\(error)") }
 do { try await ssh() } catch { check(false, "ssh", "\(error)") }

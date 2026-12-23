@@ -29,6 +29,25 @@ enum Staging {
     static func look() {
         if let l = ProcessInfo.processInfo.environment["CX_STAGE_LOOK"] { UserDefaults.standard.register(defaults: [Look.key: l]) }
     }
+    /// CX_STAGE_STRIPS=folder writes moments of both loops there.
+    static func strips() {
+        guard let to = ProcessInfo.processInfo.environment["CX_STAGE_STRIPS"] else { return }
+        for dark in [true, false] {
+            let xs = VStack(spacing: 24) {
+                ForEach(0..<2) { row in HStack(spacing: 24) { ForEach(0..<8) { GlassXCanvas(form: .at(Double(row * 8 + $0) / 16 * GlassX.Form.period), size: 130) } } }
+                HStack(spacing: 24) { ForEach([16, 22, 28, 40, 64], id: \.self) { GlassXCanvas(form: .full, size: $0) }; GlassXCanvas(form: .full, size: 130).opacity(0.35) }
+            }
+            let dots = VStack(spacing: 24) {
+                ForEach(0..<2) { row in HStack(spacing: 24) { ForEach(0..<8) { DotSphere.frame(Double(row * 8 + $0) / 16 * DotCube.period, size: 130) } } }
+                HStack(spacing: 24) { ForEach([16, 22, 28, 40, 64], id: \.self) { DotSphere.frame(1, size: $0) } }
+            }
+            for (name, v) in [("x", AnyView(xs)), ("dots", AnyView(dots))] {
+                let r = ImageRenderer(content: v.padding(24).background(dark ? Color.black : .white).environment(\.colorScheme, dark ? .dark : .light))
+                r.scale = 1.5
+                try? r.uiImage?.pngData()?.write(to: URL(fileURLWithPath: to + "/strip-\(name)-\(dark ? "dark" : "light").png"))
+            }
+        }
+    }
     private static var typed = false
     static func live(_ pane: PaneModel) {
         guard !typed, let text = ProcessInfo.processInfo.environment["CX_STAGE_TYPE"] else { return }
@@ -40,6 +59,7 @@ enum Staging {
     }
     static func apply(_ fleet: Fleet, open: (SessionRef) -> Void) async {
         let env = ProcessInfo.processInfo.environment
+        strips()
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             let phone = env["CX_STAGE_PHONE"] == "1"
             let size = phone ? CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)

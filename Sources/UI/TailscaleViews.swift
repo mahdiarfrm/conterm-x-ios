@@ -54,7 +54,7 @@ struct TailscaleSignIn: View {
                 else {
                     // The main way, so it looks like it among the rows.
                     Button { tailnet.signIn() } label: { SignInLabel() }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(.primary)
+                    .buttonStyle(Inked())
                     .disabled(tailnet.offline)
                     .listRowBackground(Color.clear).listRowInsets(.init())
                 }
@@ -84,7 +84,7 @@ struct TailscaleSignIn: View {
     }
 
     private func waiting(_ what: LocalizedStringKey) -> some View {
-        HStack(spacing: 12) { ProgressView().frame(width: 28); Text(what) }
+        HStack(spacing: 12) { GlassX(size: 24).frame(width: 28); Text(what) }
     }
     private var cancel: some View { Button("Cancel", role: .cancel) { Task { await tailnet.cancel() } } }
 }

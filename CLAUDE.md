@@ -1,0 +1,26 @@
+# Working on this repository
+
+## Commits
+- Subject in the imperative, at most 72 characters, naming the change: `Fix caret position after programmatic text changes`.
+- Add a body only when the reason isn't obvious from the diff. Describe the code, never the conversation or request that led to it.
+- No `Co-Authored-By` trailers, no "Generated with" lines, no mention of AI tools as authors. This applies to pull requests too.
+- One logical change per commit.
+
+## Comments
+- Explain why the code is the way it is: constraints, invariants, platform behaviour. Don't restate what it does.
+- No notes to a reader of the chat, no "as requested", no history of earlier attempts, no commented-out code.
+
+## Documentation
+- Professional and specific: what it does, how to install, use and build it. Every claim is true of the current code.
+- No marketing filler, no emoji headings, no feature lists padded with adjectives, no comparisons with other products.
+- Screenshots come from the real app with demo data. No user names, host names, addresses or accounts in them.
+
+## Design
+- Native controls and Liquid Glass; continuous corners, concentric with their container.
+- Monochrome; colour is for status. Violet is reserved for the X in the logo.
+- As a title, the name is always the text logo artwork, not typeset text.
+- Every animation can be interrupted, stops when hidden and respects Reduce Motion.
+
+## Build and test
+- `bash scripts/test.sh` runs the checks against a private server; `scripts/catalyst.sh` runs the app on a Mac.
+- `Sources/CxCore/Protocol.swift` is a copy of the one in conterm-x. Change it there first, then copy it.

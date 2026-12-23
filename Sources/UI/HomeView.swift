@@ -6,23 +6,83 @@ struct RootView: View {
     @State private var selected: SessionRef?
     @State private var welcome: Welcome?
     @State private var columns = NavigationSplitViewVisibility.automatic
+    /// The one on the screen of a phone, which stays while it closes.
+    @State private var opened: Opened?
+    @State private var full = false
+    @State private var rows = RowFrames()
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.accessibilityReduceMotion) private var still
 
-    var body: some View {
+    private struct Opened: Equatable { var ref: SessionRef, row: CGRect? }
+
+    // MARK: A phone
+
+    /// The row grows into the terminal and shrinks back into its place. Not
+    /// the system's zoom: that one closes on a pull down, which here scrolls.
+    private var narrow: some View {
+        ZStack {
+            NavigationStack { HomeView(fleet: fleet, selected: $selected) }
+                .scaleEffect(full && !still ? 0.94 : 1)
+                .accessibilityHidden(full)
+            if let opened, let m = fleet[opened.ref.machine] {
+                SessionView(ref: opened.ref, machine: m, app: app, fleet: fleet, selected: $selected) { selected = nil }
+                    .modifier(Growing(row: opened.row, open: full ? 1 : 0, still: still))
+                    .id(opened.ref)
+            }
+        }
+        .environment(rows)
+        .onChange(of: selected, initial: true) { _, now in now.map(open) ?? close() }
+    }
+    private var spring: Animation { still ? .easeInOut(duration: 0.25) : .spring(duration: 0.46, bounce: 0.12) }
+    private func open(_ ref: SessionRef) {
+        guard opened?.ref != ref else { return withAnimation(spring) { full = true } }
+        opened = .init(ref: ref, row: rows[ref])
+        full = false
+        // Placed in its row first, then it grows.
+        Task { withAnimation(spring) { full = true } }
+    }
+    private func close() {
+        guard let o = opened else { return }
+        opened?.row = rows[o.ref]
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(spring, completionCriteria: .logicallyComplete) { full = false } completion: { if !full, selected == nil { opened = nil } }
+    }
+
+    // MARK: A wide screen
+
+    private var wide: some View {
         NavigationSplitView(columnVisibility: $columns) {
             HomeView(fleet: fleet, selected: $selected)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 340)
         } detail: {
             if let selected, let m = fleet[selected.machine] {
-                SessionView(ref: selected, machine: m, app: app, fleet: fleet, selected: $selected)
-                    .id(selected)
+                SessionView(ref: selected, machine: m, app: app, fleet: fleet, selected: $selected, showsBack: columns == .detailOnly) {
+                    withAnimation(still ? nil : .smooth) { columns = columns == .detailOnly ? .all : .detailOnly }
+                }
+                .id(selected)
             } else {
-                ContentUnavailableView("No Session Open", systemImage: "terminal", description: Text("Choose one from the list."))
+                ContentUnavailableView { Label { Text("No Session Open") } icon: { DotSphere(size: 120).padding(.bottom, 8) } } description: { Text("Choose one from the list.") }
+                    .background(Color(uiColor: .terminal).ignoresSafeArea())
             }
         }
+    }
+
+    var body: some View {
+        Group {
+            if width == .compact { narrow } else { wide }
+        }
         .hostKeyQuestion()
-        .fullScreenCover(item: $welcome) { WelcomeView($0) }
+        .scaleEffect(welcome == nil || still ? 1 : 0.92)
+        .accessibilityHidden(welcome != nil)
+        .overlay {
+            if let w = welcome {
+                WelcomeView(w) { withAnimation(still ? .easeInOut(duration: 0.3) : .spring(duration: 0.6, bounce: 0.1)) { welcome = nil } }
+                    // Its glass comes towards one, and the list is behind it.
+                    .transition(still ? .opacity : .scale(scale: 1.15).combined(with: .opacity))
+            }
+        }
         .task {
             #if DEBUG
             if let w = Staging.welcome { welcome = await w(fleet); return }
@@ -40,13 +100,46 @@ struct RootView: View {
     }
 }
 
+/// Where the rows are on the screen.
+@MainActor @Observable
+final class RowFrames {
+    @ObservationIgnored private var all: [SessionRef: CGRect] = [:]
+    subscript(_ r: SessionRef) -> CGRect? { get { all[r] } set { all[r] = newValue } }
+}
+
+/// From a row of the list to the whole screen.
+private struct Growing: ViewModifier, @preconcurrency Animatable {
+    let row: CGRect?
+    var open: Double
+    let still: Bool
+    var animatableData: Double { get { open } set { open = newValue } }
+
+    func body(content: Content) -> some View {
+        GeometryReader { g in
+            let safe = g.safeAreaInsets
+            let whole = CGRect(x: 0, y: 0, width: g.size.width, height: g.size.height + safe.top + safe.bottom)
+            // A row that has scrolled away closes into the middle.
+            let from = row.flatMap { $0.intersects(whole) ? $0 : nil } ?? whole.insetBy(dx: whole.width * 0.2, dy: whole.height * 0.4)
+            let p = still ? 1 : open
+            let r = CGRect(x: from.minX * (1 - p), y: from.minY * (1 - p), width: from.width + (whole.width - from.width) * p, height: from.height + (whole.height - from.height) * p)
+            content
+                .mask { RoundedRectangle(cornerRadius: max(0, 26 * (1 - p) + (p > 0.98 ? 0 : 30 * p)), style: .continuous).frame(width: r.width, height: max(1, r.height)).position(x: r.midX, y: r.midY).ignoresSafeArea() }
+                // The last of it is the row itself again.
+                .opacity(min(1, max(0, (still ? open : open * 5))))
+        }
+    }
+}
+
 struct HomeView: View {
     let fleet: Fleet
     @Binding var selected: SessionRef?
+    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
     @State private var only: UUID?
     @State private var sheet: Sheet?
     @State private var renaming: Fleet.Item?
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(RowFrames.self) private var rows: RowFrames?
     @State private var name = ""
     @State private var ending: Fleet.Item?
     @State private var replying: Reply?
@@ -70,7 +163,7 @@ struct HomeView: View {
         list
             .navigationTitle("Sessions")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if fleet.machines.count > 1 {
                             Picker("Show", selection: $only) {
@@ -82,7 +175,6 @@ struct HomeView: View {
                         Button("Settings", systemImage: "gearshape") { sheet = .settings }
                     } label: { Label("More", systemImage: "ellipsis") }
                 }
-                ToolbarItem(placement: .topBarTrailing) { newButton }
             }
             .sheet(item: $sheet) { s in
                 switch s {
@@ -109,7 +201,7 @@ struct HomeView: View {
             .sheet(item: $replying) { ReplyView(name: $0.name, model: $0.model, pane: $0.id) }
             .shows(problems)
             .sensoryFeedback(.warning, trigger: fleet.items().count { Fleet.Group($0.session.agent) == .waiting }) { $1 > $0 }
-            .focusedSceneValue(\.list, .init(new: fleet.machines.first { $0.state == .ready }.map { m in { new(on: m) } },
+            .focusedSceneValue(\.list, .init(new: fleet.machines.first { $0.state == .ready }.map { m in { new(m) } },
                                              machines: { sheet = .machines }, settings: { sheet = .settings }))
             #if DEBUG
             .onAppear { sheet = Staging.sheet }
@@ -121,15 +213,18 @@ struct HomeView: View {
             #endif
     }
 
+    /// Few enough at work, and each is given room.
+    private var showsWork: Bool { items.count { Fleet.Group($0.session.agent) == .working } < 3 }
+
     @ViewBuilder private var list: some View {
         if fleet.machines.isEmpty {
             ContentUnavailableView {
-                Label("Your Sessions, Here", systemImage: "terminal")
+                VStack(spacing: 22) { DotSphere(size: 148); Wordmark(height: 48) }
             } description: {
                 Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.")
             } actions: {
-                Button { sheet = .add; if [.off, .expired].contains(tailnet.phase) { tailnet.signIn() } } label: { SignInLabel().fixedSize() }
-                    .buttonStyle(.glassProminent).controlSize(.large)
+                Button { sheet = .add; if [.off, .expired].contains(tailnet.phase) { tailnet.signIn() } } label: { SignInLabel() }
+                    .buttonStyle(Inked(wide: false))
                 Button("Add Another Way") { sheet = .add }.controlSize(.large)
             }
         } else {
@@ -140,7 +235,12 @@ struct HomeView: View {
                 ForEach(Fleet.grouped(items), id: \.0) { group, items in
                     Section(group.title) {
                         ForEach(items) { item in
-                            NavigationLink(value: item.ref) { row(item) }
+                            Group {
+                                if width == .compact {
+                                    Button { selected = item.ref } label: { row(item).contentShape(.rect) }
+                                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?[item.ref] = $0.insetBy(dx: -16, dy: -10) }
+                                } else { NavigationLink(value: item.ref) { row(item) } }
+                            }
                                 .swipeActions(edge: .trailing) {
                                     Button("End", systemImage: "xmark") { ending = item }.tint(.red)
                                     Button("Rename", systemImage: "pencil") { rename(item) }.tint(.gray)
@@ -162,14 +262,19 @@ struct HomeView: View {
                 }
             }
             .listStyle(.sidebar)
-            .modifier(Searched(text: $search, on: fleet.items().count > 7 || !search.isEmpty))
+            .scrollContentBackground(.hidden)
+            // Beside a terminal the sidebar keeps its own glass.
+            .background(width != .compact ? .clear : scheme == .dark ? Color(uiColor: .terminal) : Color(.systemGroupedBackground))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HomePill(fleet: fleet, search: $search, new: new, machines: { sheet = .machines }, add: { sheet = .add })
+            }
             .refreshable { fleet.reconnect(); try? await Task.sleep(for: .seconds(1)) }
             .overlay {
                 if items.isEmpty, tailnet.offline, !fleet.machines.contains(where: { $0.state == .ready }) {
                     ContentUnavailableView("You’re Offline", systemImage: "wifi.slash", description: Text("Your sessions keep running. They are back here when the network is."))
                 } else if items.isEmpty, fleet.machines.contains(where: { $0.state == .ready }) {
                     if search.isEmpty {
-                        ContentUnavailableView("No Sessions", systemImage: "terminal", description: Text("Start one with the plus button."))
+                        ContentUnavailableView { Label { Text("No Sessions") } icon: { DotSphere(size: 120).padding(.bottom, 8) } } description: { Text("Nothing is running. Start something.") }
                     } else { ContentUnavailableView.search(text: search) }
                 }
             }
@@ -177,7 +282,7 @@ struct HomeView: View {
     }
 
     private func row(_ i: Fleet.Item) -> some View {
-        SessionRow(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil)
+        SessionRow(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil, showsWork: showsWork)
     }
     private struct Reply: Identifiable { var id: String, name: String, model: MachineModel }
     private func reply(_ i: Fleet.Item) {
@@ -186,20 +291,7 @@ struct HomeView: View {
     }
     private func rename(_ i: Fleet.Item) { name = i.session.label ?? ""; renaming = i }
 
-    @ViewBuilder private var newButton: some View {
-        let ready = fleet.machines.filter { $0.state == .ready }
-        if fleet.machines.isEmpty {
-            Button("Add a Machine", systemImage: "plus") { sheet = .add }
-        } else if ready.count == 1 {
-            Button("New Session", systemImage: "plus") { new(on: ready[0]) }
-        } else {
-            Menu("New Session", systemImage: "plus") {
-                ForEach(ready) { m in Button(m.machine.name, systemImage: "desktopcomputer") { new(on: m) } }
-            }
-            .disabled(ready.isEmpty)
-        }
-    }
-    private func new(on m: MachineModel) {
+    private func new(_ m: MachineModel) {
         problems.run {
             let id = try await m.newSession(named: nil)
             selected = .init(machine: m.id, session: id)
@@ -207,38 +299,45 @@ struct HomeView: View {
     }
 }
 
-private struct Searched: ViewModifier {
-    @Binding var text: String
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.searchable(text: $text, prompt: "Sessions") } else { content }
-    }
-}
-
 private struct SessionRow: View {
     let item: Fleet.Item
     let model: MachineModel?
     let showsMachine: Bool
+    let showsWork: Bool
+    private var isLarge: Bool { showsWork && Fleet.Group(item.session.agent) == .working }
 
     var body: some View {
         HStack(spacing: 12) {
-            StateMark(group: .init(item.session.agent))
+            StateMark(group: .init(item.session.agent), size: isLarge ? 64 : 24).padding(.vertical, isLarge ? 4 : 0)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.session.name.isEmpty ? "Session" : item.session.name).lineLimit(1)
                 if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                if let command { command.font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
+                if let last { last.font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 0)
-            if item.session.panes.count > 1 {
-                Text("\(item.session.panes.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityLabel("\(item.session.panes.count) terminals")
+            VStack(alignment: .trailing, spacing: 2) {
+                if let t = panes.compactMap(\.changed).max() {
+                    TimelineView(.everyMinute) { now in Text(Self.age(now.date.timeIntervalSince1970 - t)) }.font(.subheadline).foregroundStyle(.secondary)
+                }
+                if item.session.panes.count > 1 {
+                    Label("\(item.session.panes.count)", systemImage: "rectangle.split.2x1").labelStyle(.titleAndIcon).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel("\(item.session.panes.count) terminals")
+                }
             }
         }
         .padding(.vertical, 2)
     }
 
     private var panes: [Cx.PaneInfo] { item.session.panes.compactMap { model?.panes[$0] } }
-    /// What runs, or ran last. The server doesn't say what was printed.
+    static func age(_ s: Double) -> String {
+        s < 60 ? String(localized: "now") : Duration.seconds(s).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
+    }
+    /// A failed command first, then what was printed last. An older server
+    /// doesn't say, and the command stands in for it.
+    private var last: Text? {
+        if let l = (panes.first { $0.agent?.phase == .attention } ?? panes.max { ($0.changed ?? 0) < ($1.changed ?? 0) })?.line, !l.isEmpty, !panes.contains(where: { $0.running != true && ($0.exitCode ?? 0) != 0 }) { return Text(l) }
+        return command
+    }
     private var command: Text? {
         guard let p = panes.first(where: { $0.running == true }) ?? panes.first, let c = p.command, !c.isEmpty else { return nil }
         guard p.running != true, let code = p.exitCode, code != 0 else { return Text(c) }
@@ -256,23 +355,32 @@ private struct SessionRow: View {
 /// A machine that can't be asked, or hasn't answered yet.
 private struct MachineNotice: View {
     let model: MachineModel
+    @State private var explains = false
     var body: some View {
         Section {
             HStack(spacing: 12) {
                 switch model.state {
                 case .lost(let why):
-                    Image(systemName: "wifi.exclamationmark").foregroundStyle(.secondary).frame(width: 28)
+                    let shut = why == TCPLink.shut.errorDescription
+                    Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.machine.name)
                         Text(why).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Button("Retry") { model.retry() }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    Group {
+                        if shut { Button("Turn On…") { explains = true } } else { Button("Retry") { model.retry() } }
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
                 default:
-                    ProgressView().frame(width: 28)
+                    GlassX(size: 26).frame(width: 28)
                     Text("Connecting to \(model.machine.name)").foregroundStyle(.secondary)
                 }
             }
         }
+        .alert("Open \(model.machine.name) to This Device", isPresented: $explains) {
+            Button("Try Again") { model.retry() }
+            Button("Close", role: .cancel) {}
+        } message: { Text(OfferedMachines.how) }
     }
 }
