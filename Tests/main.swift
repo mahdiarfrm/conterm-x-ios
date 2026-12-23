@@ -26,7 +26,15 @@ func layout() {
     s.added = [.init(pane: "E", beside: "D", axis: .vertical), .init(pane: "F", cwd: "/x/web")]
     t = SessionLayout.tabs(s, live: Set(s.panes))
     check(t.map(\.tree.panes) == [["A", "B", "C"], ["D", "E"], ["F"]] && t[2].title == "web", "adds what was made since")
-    s.layout = Data("nonsense".utf8); s.added = nil
+    let two = #"{"tabs":[{"title":"a","groupID":"P","tree":{"kind":"leaf","paneID":"A"}},{"title":"b","groupID":"W","tree":{"kind":"leaf","paneID":"B"}},{"title":"c","tree":{"kind":"leaf","paneID":"C"}},{"title":"d","groupID":"P","tree":{"kind":"leaf","paneID":"D"}}]"#
+    s.added = nil; s.layout = Data((two + #","groups":[{"id":"W","name":"Work"},{"id":"P","name":"Personal"}]}"#).utf8)
+    let g = SessionLayout.sections(SessionLayout.tabs(s, live: ["A", "B", "C", "D"]))
+    check(g.map(\.name) == [nil, "Work", "Personal"] && g.map { $0.tabs.map(\.id) } == [["C"], ["B"], ["A", "D"]], "groups tabs as the Mac does", "\(g)")
+    s.layout = Data((two + "}").utf8)
+    t = SessionLayout.tabs(s, live: ["A", "B", "C", "D"])
+    check(t.map(\.id) == ["A", "B", "C", "D"] && SessionLayout.sections(t).count == 1, "keeps the order when groups have no names")
+    check(["/Users/me/src/shop/web", "/home/me/shop", "/Users/me", "/root/x", "/etc/nginx", "/", "/srv/a/b"].map(SessionLayout.place) == ["shop/web", "~/shop", "~", "~/x", "/etc/nginx", "/", "a/b"], "says where a terminal is")
+    s.layout = Data("nonsense".utf8)
     check(SessionLayout.tabs(s, live: ["A"]).map(\.tree.panes) == [["A"]], "shows panes without a layout")
 }
 func names() {

@@ -48,13 +48,25 @@ struct SessionTab: Identifiable, Equatable, Sendable {
     /// The user named it, so what runs in it doesn't.
     var named: Bool
     var tree: PaneTree
+    /// The group it is in on the Mac.
+    var group: Group?
+    struct Group: Equatable, Sendable, Decodable { var id, name: String }
     /// By its first pane: tabs have no ID of their own in the record.
     var id: String { tree.panes[0] }
 }
 
+/// Tabs that follow each other in one group, or in none.
+struct TabSection: Identifiable, Equatable, Sendable {
+    var name: String?
+    var tabs: [SessionTab]
+    var id: String { tabs[0].id }
+}
+
 enum SessionLayout {
-    private struct Window: Decodable { var tabs: [Tab]; var selectedIndex: Int? }
-    private struct Tab: Decodable { var title: String; var customTitle: Bool?; var tree: Node? }
+    /// `groups` are in the Mac's order. An app from before it was in the record
+    /// leaves it out, and its tabs then are in no group.
+    private struct Window: Decodable { var tabs: [Tab]; var selectedIndex: Int?; var groups: [SessionTab.Group]? }
+    private struct Tab: Decodable { var title: String; var customTitle: Bool?; var tree: Node?; var groupID: String? }
     private indirect enum Node: Decodable {
         case leaf(String?), split(String, Double, Node, Node)
         private enum Key: String, CodingKey { case kind, paneID, axis, fraction, first, second }
@@ -76,12 +88,14 @@ enum SessionLayout {
         }
     }
 
-    /// The tabs of a session. `live` are the panes with a shell; one that has
+    /// The tabs of a session in the order the Mac shows them: those in no group,
+    /// then group by group. `live` are the panes with a shell; one that has
     /// none but is saved comes back when it is opened, so it is in there too.
     static func tabs(_ s: Cx.SessionInfo, live: Set<String>) -> [SessionTab] {
         let window = s.layout.flatMap { try? JSONDecoder().decode(Window.self, from: $0) }
+        let groups = window?.groups ?? []
         var tabs = (window?.tabs ?? []).compactMap { t in
-            t.tree?.tree?.keeping(live).map { SessionTab(title: t.title, named: t.customTitle ?? false, tree: $0) }
+            t.tree?.tree?.keeping(live).map { SessionTab(title: t.title, named: t.customTitle ?? false, tree: $0, group: groups.first { $0.id == t.groupID }) }
         }
         var placed = Set(tabs.flatMap(\.tree.panes))
         // Made since the app last wrote the layout.
@@ -96,7 +110,26 @@ enum SessionLayout {
             placed.insert(id)
             tabs.append(.init(title: s.title, named: false, tree: .pane(id)))
         }
-        return tabs
+        return tabs.filter { $0.group == nil } + groups.flatMap { g in tabs.filter { $0.group?.id == g.id } }
+    }
+
+    static func sections(_ tabs: [SessionTab]) -> [TabSection] {
+        var all: [TabSection] = []
+        for (i, t) in tabs.enumerated() {
+            if i > 0, tabs[i - 1].group?.id == t.group?.id { all[all.count - 1].tabs.append(t) } else { all.append(.init(name: t.group?.name, tabs: [t])) }
+        }
+        return all
+    }
+
+    /// The end of a path: the folder, and the one it is in, which tells the
+    /// project when the folder is only a part of one.
+    static func place(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        var parts = path.split(separator: "/").map(String.init)
+        if parts.count > 1, ["Users", "home"].contains(parts[0]) { parts.replaceSubrange(0..<2, with: ["~"]) }
+        else if parts.first == "root" { parts[0] = "~" }
+        else if parts.count < 3 { return "/" + parts.joined(separator: "/") }
+        return parts.suffix(2).joined(separator: "/")
     }
 
     static func folder(_ path: String?) -> String? {

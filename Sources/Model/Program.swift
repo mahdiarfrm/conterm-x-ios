@@ -49,6 +49,11 @@ enum Program {
         return SessionLayout.folder(p?.cwd)
     }
 
+    /// Where a pane is, unless its title says so already.
+    static func place(_ p: Cx.PaneInfo?, under title: String) -> String? {
+        SessionLayout.place(p?.cwd).flatMap { title.hasSuffix($0) ? nil : $0 }
+    }
+
     /// The name the user gave a session, or what its agent's chat is about.
     /// `Terminal 2` is a number the Mac app gives, which says nothing.
     static func name(of s: Cx.SessionInfo, _ panes: [Cx.PaneInfo]) -> String {

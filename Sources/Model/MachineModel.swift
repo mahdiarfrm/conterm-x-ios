@@ -10,6 +10,10 @@ final class MachineModel: Identifiable {
     private(set) var state = State.connecting
     private(set) var sessions: [Cx.SessionInfo] = []
     private(set) var panes: [String: Cx.PaneInfo] = [:]
+    /// The tabs of each session as the Mac arranges them.
+    private(set) var tabs: [String: [SessionTab]] = [:]
+    /// The list comes without layouts, so they are kept until a session changes.
+    @ObservationIgnored private var layouts: [String: (updated: Date, layout: Data?)] = [:]
     /// Panes whose shells ended with the machine; opened, they come back.
     private(set) var saved: Set<String> = []
     /// Changes with every answer, for who keeps something made of it.
@@ -17,6 +21,11 @@ final class MachineModel: Identifiable {
     nonisolated let id: UUID
 
     func name(of s: Cx.SessionInfo) -> String { Program.name(of: s, s.panes.compactMap { panes[$0] }) }
+    /// What runs in a pane, or the name the user gave its tab.
+    func title(of pane: String, in tab: SessionTab) -> String {
+        if tab.named, tab.tree.panes.count == 1 { return tab.title }
+        return Program.title(panes[pane]) ?? tab.title
+    }
     /// The terminal to show when a session is opened next.
     private(set) var wanted: [String: String] = [:]
     func go(to pane: String, in session: String) { wanted[session] = pane }
@@ -129,7 +138,20 @@ final class MachineModel: Identifiable {
         defer { c.close() }
         let sessions = try await c.ask(.init(op: .sessions)).sessions ?? []
         let list = try await c.ask(.init(op: .list))
+        var kept: [String: (updated: Date, layout: Data?)] = [:]
+        // A single terminal needs no arranging.
+        for s in sessions where s.panes.count > 1 {
+            if let l = layouts[s.id], l.updated == s.updated { kept[s.id] = l }
+            else if let new = try? await c.ask(.init(op: .session, id: s.id)).sessions?.first { kept[s.id] = (new.updated, new.layout) }
+        }
         try Task.checkCancellation()
+        layouts = kept
+        let live = Set((list.panes ?? []).map(\.id))
+        tabs = Dictionary(sessions.map { s in
+            var s = s
+            s.layout = kept[s.id]?.layout
+            return (s.id, SessionLayout.tabs(s, live: live))
+        }, uniquingKeysWith: { $1 })
         self.sessions = sessions
         panes = Dictionary((list.panes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         saved = Set(list.saved ?? [])

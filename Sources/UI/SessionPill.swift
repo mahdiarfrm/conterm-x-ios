@@ -65,8 +65,14 @@ struct SessionPill: View {
             HStack(spacing: 9) {
                 state
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(model.name.isEmpty ? "Session" : model.name).font(.subheadline.weight(.semibold))
-                    if let note { Text(note).font(.caption).foregroundStyle(Color.detail).monospacedDigit().contentTransition(.numericText()) }
+                    Text(model.heading.isEmpty ? "Session" : model.heading).font(.subheadline.weight(.semibold))
+                    HStack(spacing: 0) {
+                        // Too long, it loses its beginning: the folder is at the end.
+                        if let place { Text(place).truncationMode(.head) }
+                        if place != nil, note != nil { Text(verbatim: " · ").fixedSize() }
+                        if let note { Text(note).monospacedDigit().contentTransition(.numericText()).layoutPriority(1) }
+                    }
+                    .font(.caption).foregroundStyle(Color.detail)
                 }
                 .lineLimit(1)
                 if isOpen { Spacer(minLength: 0) }
@@ -77,7 +83,7 @@ struct SessionPill: View {
             .contentShape(.rect)
         }
         .buttonStyle(Pressed())
-        .accessibilityLabel("\(model.name), \(note ?? "")")
+        .accessibilityLabel([model.heading, place, note].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(group == .idle ? Text(verbatim: "") : Text(group.title))
         .accessibilityHint(isOpen ? "Closes the terminals and actions" : "Shows the terminals and actions")
     }
@@ -91,6 +97,12 @@ struct SessionPill: View {
             DotMark(size: 26, form: isLoading ? .connecting : .sphere).transition(.opacity)
         } else if case .ended = pane?.state { Image(systemName: "stop.circle").foregroundStyle(Color.detail) }
         else if group != .idle { StateMark(group: group).transition(.opacity) }
+    }
+
+    /// Where the terminal is, unless something more urgent needs the line.
+    private var place: String? {
+        guard uploading == nil, !isLoading, !hasEnded, let p = model.pane else { return nil }
+        return Program.place(machine.panes[p], under: model.heading)
     }
 
     private var note: String? {
@@ -111,15 +123,21 @@ struct SessionPill: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(model.tabs) { tab in
-                        if isSplit, tab.id != model.tabs.first?.id { Divider().padding(.horizontal, 12).padding(.vertical, 4) }
-                        if tab.tree.panes.count > 1, model.tabs.count > 1 {
-                            Text("\(tab.title), \(tab.tree.panes.count) splits").font(.caption.weight(.semibold)).foregroundStyle(Color.detail).lineLimit(1)
-                                .padding(.horizontal, 12).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                    ForEach(SessionLayout.sections(model.tabs)) { section in
+                        if let n = section.name {
+                            Label(n, systemImage: "square.stack").font(.footnote.weight(.semibold)).foregroundStyle(Color.text).lineLimit(1)
+                                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                         }
-                        ForEach(tab.tree.panes, id: \.self) { p in
-                            Button { toggle(); model.pane = p } label: { row(p, in: tab) }.buttonStyle(Pressed())
-                                .accessibilityAddTraits(p == model.pane ? .isSelected : [])
+                        ForEach(section.tabs) { tab in
+                            if isSplit, tab.id != section.tabs.first?.id { Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                            if tab.tree.panes.count > 1, model.tabs.count > 1 {
+                                Text("\(tab.title), \(tab.tree.panes.count) splits").font(.caption.weight(.semibold)).foregroundStyle(Color.detail).lineLimit(1)
+                                    .padding(.horizontal, 12).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(tab.tree.panes, id: \.self) { p in
+                                Button { toggle(); model.pane = p } label: { row(p, in: tab) }.buttonStyle(Pressed())
+                                    .accessibilityAddTraits(p == model.pane ? .isSelected : [])
+                            }
                         }
                     }
                 }
@@ -149,10 +167,14 @@ struct SessionPill: View {
     /// Tabs are told apart only where one of them holds several terminals.
     private var isSplit: Bool { model.tabs.contains { $0.tree.panes.count > 1 } }
     private func row(_ p: String, in tab: SessionTab) -> some View {
-        let here = p == model.pane
+        let here = p == model.pane, title = model.title(of: p, in: tab)
         return HStack(spacing: 10) {
             PaneMark(info: machine.panes[p])
-            Text(model.title(of: p, in: tab)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if let place = Program.place(machine.panes[p], under: title) { Text(place).font(.caption).foregroundStyle(Color.detail).truncationMode(.head) }
+            }
+            .lineLimit(1)
             Spacer(minLength: 0)
             if here { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
         }

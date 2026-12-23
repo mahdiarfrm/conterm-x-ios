@@ -14,19 +14,25 @@ struct Overview: View {
         var id: String
         /// Over the first part of its kind.
         var heading: String?
+        /// The session's name, and its machine.
         var title: String?
         var note: String?
+        /// The group its tabs are in on the Mac.
+        var group: String?
+        /// A tab with several terminals.
+        var split: String?
         var ref: SessionRef
         var cells: [Cell]
     }
-    struct Cell: Identifiable { var id: String, title: String }
+    struct Cell: Identifiable { var id: String, title: String, place: String? }
 
     var body: some View {
         ScrollViewReader { scroll in
             list.onAppear { if let p = session.pane { scroll.scrollTo(p) } }
         }
         .scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // A bar, for what scrolls under it to fade before it meets the title.
+        .safeAreaBar(edge: .top, spacing: 0) {
             HStack {
                 Text("Terminals").font(.title2.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -38,6 +44,8 @@ struct Overview: View {
         .coordinateSpace(.named(Self.space))
         .background { Ground() }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+        // An arrangement changed on the Mac is no event of its own.
+        .onAppear { fleet.machines.forEach { $0.refresh() } }
     }
 
     private var list: some View {
@@ -52,6 +60,11 @@ struct Overview: View {
                         }
                         .font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 12).accessibilityAddTraits(.isHeader)
                     }
+                    if let g = p.group {
+                        Label(g, systemImage: "square.stack").font(.subheadline.weight(.semibold)).foregroundStyle(Color.text)
+                            .lineLimit(1).padding(.top, 16).accessibilityAddTraits(.isHeader)
+                    }
+                    if let s = p.split { Text(s).font(.footnote.weight(.medium)).foregroundStyle(Color.detail).lineLimit(1).padding(.top, 10).accessibilityAddTraits(.isHeader) }
                     if let m = fleet[p.ref.machine] {
                         LazyVGrid(columns: [.init(.adaptive(minimum: 150, maximum: 260), spacing: 12, alignment: .top)], spacing: 16) {
                             ForEach(p.cells) { c in
@@ -69,31 +82,39 @@ struct Overview: View {
     }
 
     static func parts(_ s: SessionModel, _ fleet: Fleet) -> [Part] {
-        // One heading for the session; a tab gets its own where there are
-        // several terminals in it.
-        var all: [Part] = [], single: Part?
-        func flush() { if let p = single { all.append(p); single = nil } }
-        for t in s.tabs {
-            let cells = t.tree.panes.map { Cell(id: $0, title: s.title(of: $0, in: t)) }
-            if cells.count == 1 {
-                if single == nil { single = .init(id: "tab " + t.id, ref: s.ref, cells: []) }
-                single?.cells += cells
-            } else {
-                flush()
-                all.append(.init(id: "tab " + t.id, title: t.title, note: String(localized: "\(cells.count) splits"), ref: s.ref, cells: cells))
-            }
-        }
-        flush()
+        var all = parts(of: s.tabs, s.ref, s.machine)
         if !all.isEmpty { all[0].heading = s.name.isEmpty ? String(localized: "This Session") : s.name }
         for (g, items) in Fleet.grouped(fleet.items().filter { $0.ref != s.ref }) {
             var first = true
             for i in items {
                 guard let m = fleet[i.machine] else { continue }
-                let cells = i.session.panes.filter { m.panes[$0] != nil }.map { Cell(id: $0, title: Program.title(m.panes[$0]) ?? m.name(of: i.session)) }
-                guard !cells.isEmpty else { continue }
-                all.append(.init(id: "\(i.ref)", heading: first ? g.name : nil, title: m.name(of: i.session),
-                                 note: fleet.machines.count > 1 ? m.machine.name : nil, ref: i.ref, cells: cells))
+                var its = parts(of: m.tabs[i.session.id] ?? [], i.ref, m)
+                guard !its.isEmpty else { continue }
+                if first { its[0].heading = g.name }
+                its[0].title = m.name(of: i.session)
+                its[0].note = fleet.machines.count > 1 ? m.machine.name : nil
+                all += its
                 first = false
+            }
+        }
+        return all
+    }
+
+    /// Group by group. A tab gets a heading of its own where there are several
+    /// terminals in it; the others are together.
+    private static func parts(of tabs: [SessionTab], _ ref: SessionRef, _ m: MachineModel) -> [Part] {
+        var all: [Part] = []
+        for section in SessionLayout.sections(tabs) {
+            var group = section.name, joins = false
+            for t in section.tabs {
+                let cells = t.tree.panes.map { p in
+                    let title = m.title(of: p, in: t)
+                    return Cell(id: p, title: title, place: Program.place(m.panes[p], under: title))
+                }
+                if cells.count == 1, joins { all[all.count - 1].cells += cells; continue }
+                joins = cells.count == 1
+                all.append(.init(id: "\(ref) \(t.id)", group: group, split: joins ? nil : String(localized: "\(t.title), \(cells.count) splits"), ref: ref, cells: cells))
+                group = nil
             }
         }
         return all
@@ -158,11 +179,16 @@ private struct PaneCard: View {
                 .background(Color(uiColor: .terminal), in: shape).clipShape(shape)
                 .overlay { shape.strokeBorder(Color.text.opacity(isHere ? 0.9 : 0.14), lineWidth: isHere ? 2 : 0.5) }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Overview.space)) } action: { frames[cell.id] = $0 }
-            HStack(spacing: 4) {
-                PaneMark(info: machine.panes[cell.id])
-                Text(cell.title).font(.footnote.weight(isHere ? .semibold : .regular)).lineLimit(1)
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    PaneMark(info: machine.panes[cell.id])
+                    Text(cell.title).font(.footnote.weight(isHere ? .semibold : .medium))
+                }
+                .foregroundStyle(Color.text)
+                // The folder is at the end of it.
+                if let p = cell.place { Text(p).font(.caption).foregroundStyle(Color.detail).truncationMode(.head) }
             }
-            .foregroundStyle(isHere ? Color.text : Color.detail)
+            .lineLimit(1)
         }
         .contentShape(shape)
         .accessibilityElement(children: .combine)

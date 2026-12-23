@@ -7,7 +7,10 @@ struct Said {
     let model: MachineModel?
     let showsMachine: Bool
 
-    private var panes: [Cx.PaneInfo] { item.session.panes.compactMap { model?.panes[$0] } }
+    private var panes: [Cx.PaneInfo] {
+        let order = model?.tabs[item.session.id].map { $0.flatMap(\.tree.panes) } ?? item.session.panes
+        return order.compactMap { model?.panes[$0] }
+    }
     var name: String { Program.name(of: item.session, panes) }
     /// The one that speaks for the session: who waits, then who works.
     var first: Cx.PaneInfo? { panes.first { $0.agent == item.session.agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
@@ -27,10 +30,10 @@ struct Said {
         guard p.running != true, let code = p.exitCode, code != 0 else { return Text(c) }
         return Text("\(Text(Image(systemName: "xmark.circle.fill")).foregroundStyle(.red).accessibilityLabel("Failed")) \(c)")
     }
-    /// Where it is, unless its name says so already.
+    /// Where the terminal is that it goes by, unless its name says so already.
     var place: String? {
         var parts: [String] = []
-        if let p = SessionLayout.folder(panes.first?.cwd ?? item.session.cwd), p.localizedCaseInsensitiveCompare(name) != .orderedSame { parts.append(p) }
+        if let p = SessionLayout.folder(first?.cwd ?? item.session.cwd), p.localizedCaseInsensitiveCompare(name) != .orderedSame { parts.append(p) }
         if showsMachine, let model { parts.append(model.machine.name) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

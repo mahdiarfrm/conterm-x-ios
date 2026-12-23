@@ -9,6 +9,12 @@ final class SessionModel {
     private(set) var tabs: [SessionTab] = []
     /// Follows what its agent's chat is about.
     var name: String { info.map(machine.name(of:)) ?? "" }
+    /// Over a terminal. One of several goes by its own name, unless the user
+    /// gave the session one.
+    var heading: String {
+        guard (info?.label ?? "").isEmpty, order.count > 1, let pane, let tab else { return name }
+        return title(of: pane, in: tab)
+    }
     private var info: Cx.SessionInfo?
     private(set) var loaded = false
     /// A new session is there a moment before its first shell.
@@ -90,10 +96,7 @@ final class SessionModel {
         self.pane = all[i + by]
     }
 
-    func title(of pane: String, in tab: SessionTab) -> String {
-        if tab.named, tab.tree.panes.count == 1 { return tab.title }
-        return Program.title(machine.panes[pane]) ?? tab.title
-    }
+    func title(of pane: String, in tab: SessionTab) -> String { machine.title(of: pane, in: tab) }
 
     func newTab() async throws { coming = try await machine.newTab(in: ref.session, like: pane); await load() }
     func split(_ axis: Cx.Axis) async throws {
