@@ -49,7 +49,7 @@ final class MachineModel: Identifiable {
     func stop() {
         watch?.cancel(); watch = nil
         refreshing?.cancel(); refreshing = nil
-        if case .ssh(let l) = machine.way { Task { await SSHLines.shared.drop(l.id) } }
+        if case .ssh(let l) = machine.way { SSHLines.shared.drop(l.id) }
     }
 
     /// Now, and not when the pause between tries is over.

@@ -56,39 +56,47 @@ final class SSHLink: ByteLink, @unchecked Sendable {
     }
 }
 
-/// The open ssh connections, one for each machine.
-actor SSHLines {
+/// The open ssh connections, one for each machine. On the main actor, so that
+/// one dropped is gone before anyone can ask for the next.
+@MainActor
+final class SSHLines {
     static let shared = SSHLines()
     private var open: [UUID: SSHConnection] = [:]
     private var opening: [UUID: Task<SSHConnection, any Error>] = [:]
+    /// Where the keys are; tests have their own.
+    var credentials: (SSHLogin) -> SSHCredentials? = { KeyStore.shared.credentials(for: $0) }
 
     func connection(_ login: SSHLogin) async throws -> SSHConnection {
         if let c = open[login.id] { return c }
         if let t = opening[login.id] { return try await t.value }
+        guard let credentials = credentials(login) else {
+            throw LinkError("There is no password or key for it. Edit the machine to add one.")
+        }
+        let c = SSHConnection(address: login.address)
         let t = Task {
-            guard let credentials = KeyStore.shared.credentials(for: login) else {
-                throw LinkError("There is no password or key for it. Edit the machine to add one.")
-            }
-            let c = SSHConnection(address: login.address)
             await c.setOnClosed { _ in Task { await self.lost(login.id, c) } }
             try await c.connect(credentials, trust: .ask)
             return c
         }
         opening[login.id] = t
-        defer { opening[login.id] = nil }
-        let c = try await t.value
+        do {
+            _ = try await t.value
+        } catch {
+            if opening[login.id] == t { opening[login.id] = nil }
+            throw error
+        }
+        // Dropped while it was being made: it belongs to nobody.
+        guard opening[login.id] == t else { await c.shutdown(); throw CancellationError() }
+        opening[login.id] = nil
         open[login.id] = c
         return c
     }
 
-    /// One that was made elsewhere; for tests.
-    func adopt(_ c: SSHConnection, for id: UUID) { open[id] = c }
-
     private func lost(_ id: UUID, _ c: SSHConnection) { if open[id] === c { open[id] = nil } }
 
-    func drop(_ id: UUID) async {
-        if let c = open.removeValue(forKey: id) { await c.shutdown() }
+    /// In the background, or on another network, a socket dies without a word.
+    func drop(_ id: UUID) {
+        opening[id] = nil
+        if let c = open.removeValue(forKey: id) { Task { await c.shutdown() } }
     }
-    /// In the background the sockets die without a word.
-    func dropAll() async { for id in Array(open.keys) { await drop(id) } }
 }

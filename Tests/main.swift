@@ -79,6 +79,16 @@ func names() {
     check(paths.count == 2 && FileManager.default.contents(atPath: paths[0]) == big && last == 1, "\(way): sends a file", "\(paths)")
     check(FileManager.default.contents(atPath: paths[1]) == Data(), "\(way): sends an empty file")
 
+    // Back from the background, or on another network: at the first try.
+    for n in 1...3 {
+        m.retry()
+        var lost = false
+        for _ in 0..<200 where m.state != .ready { if case .lost = m.state { lost = true }; try await Task.sleep(for: .milliseconds(10)) }
+        check(m.state == .ready && !lost, "\(way): connects again, \(n)", "\(m.state)")
+    }
+    m.stop(); m.start(); m.retry()
+    await until("\(way): stopped while connecting, connects") { m.state == .ready }
+
     try await m.end(id)
     await until("\(way): ended") { !m.sessions.contains { $0.id == id } }
     m.stop()
@@ -99,9 +109,8 @@ func names() {
     // The Keychain is the user's; the test hands the key over itself.
     let answering = Task { while !Task.isCancelled { if let r = HostKeyTrust.shared.pending { HostKeyTrust.shared.resolve(r, trust: true) }; try? await Task.sleep(for: .milliseconds(20)) } }
     defer { answering.cancel() }
-    let c = SSHConnection(address: login.address)
-    try await c.connect(.init(address: login.address, method: .privateKey(private: String(contentsOfFile: key, encoding: .utf8), public: nil, passphrase: nil)), trust: .ask)
-    await SSHLines.shared.adopt(c, for: login.id)
+    let secret = SSHCredentials(address: login.address, method: .privateKey(private: try String(contentsOfFile: key, encoding: .utf8), public: nil, passphrase: nil))
+    SSHLines.shared.credentials = { _ in secret }
     SSHLink.command = command
     try await server(.init(.init(name: "ssh", way: .ssh(login))), "ssh")
 }
