@@ -43,8 +43,6 @@ final class Filament {
 
     static let strands = 5
     private static let count = 72
-    /// How long it takes to come in.
-    var entrance = 1.2
     private var all: [Strand] = []
     private var form: Form?
     private var place: Place?
@@ -232,9 +230,9 @@ final class Filament {
 
     func draw(_ c: inout GraphicsContext, at t: Double, ink: Color, calm: Bool = false) {
         guard let place, let form else { return }
-        if !calm, let began, t - began < entrance + 0.4 {
+        if !calm, let began, t - began < 1.6 {
             // It comes in from the side, as if it were being laid.
-            let x = place.left + (place.right - place.left) * UnitCurve.easeInOut.value(at: (t - began - 0.15) / entrance)
+            let x = place.left + (place.right - place.left) * UnitCurve.easeInOut.value(at: (t - began - 0.15) / 1.2)
             c.clip(to: Path(CGRect(x: place.left - 20, y: -4000, width: max(0, x - place.left + 20), height: 8000)))
         }
         for s in all.reversed() where s.light > 0.01 {
@@ -299,7 +297,6 @@ struct FilamentView: View {
     let form: Filament.Form
     let place: Filament.Place
     let isBack: Bool
-    var entrance = 1.2
     @State private var thread = Filament()
     @State private var held = false
     @State private var plucks = 0
@@ -318,7 +315,6 @@ struct FilamentView: View {
                     #if DEBUG
                     let form = Staging.thread ?? form
                     #endif
-                    thread.entrance = entrance
                     thread.advance(to: t, form: form, in: place, isBack: isBack)
                     thread.draw(&c, at: t, ink: ink)
                 }

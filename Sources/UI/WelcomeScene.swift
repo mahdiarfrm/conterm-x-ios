@@ -18,10 +18,9 @@ struct WelcomePlan {
     /// On a phone on its side the thread is on the left, the words on the right.
     let isWide: Bool
 
-    /// `isAlone`: the name in the middle of the screen, with no words.
-    init(_ size: CGSize, safe: EdgeInsets, isAlone: Bool = false) {
+    init(_ size: CGSize, safe: EdgeInsets) {
         let height = size.height - safe.top - safe.bottom
-        isWide = !isAlone && height < 480 && size.width > height
+        isWide = height < 480 && size.width > height
         if isWide {
             side = min(height * 0.6, 220)
             mark = .init(x: safe.leading + (size.width - safe.leading - safe.trailing) * 0.25, y: safe.top + height * 0.5)
@@ -30,7 +29,7 @@ struct WelcomePlan {
             column = min(420, (size.width - safe.leading - safe.trailing) * 0.5 - Grid.margin)
         } else {
             side = min(size.width * 0.52, height * 0.25, 250)
-            mark = .init(x: size.width / 2, y: isAlone ? size.height * 0.45 : safe.top + 56 + (height * 0.42 - 56) / 2)
+            mark = .init(x: size.width / 2, y: safe.top + 56 + (height * 0.42 - 56) / 2)
             words = (height * 0.42 / 8).rounded() * 8
             column = min(420, size.width - 2 * Grid.margin)
         }
@@ -50,7 +49,6 @@ struct WelcomeScene: View {
     let plan: WelcomePlan
     /// The light runs off the screen, and the app is behind it.
     let leaving: Bool
-    var entrance = 1.2
     /// What the camera reads. Nil where it isn't allowed.
     var read: ((String) -> Void)?
     @State private var here = false
@@ -61,13 +59,13 @@ struct WelcomeScene: View {
         ZStack {
             Aurora(page: page, spread: leaving ? 2.4 : here ? 1 : 0.35, strength: here && !leaving ? 1 : 0)
             Group {
-                FilamentView(form: form, place: plan.thread, isBack: isBack, entrance: entrance)
+                FilamentView(form: form, place: plan.thread, isBack: isBack)
                     // On its side the words are where it would go on.
                     .mask { LinearGradient(stops: [.init(color: .black, location: plan.isWide ? 0.40 : 1), .init(color: .clear, location: plan.isWide ? 0.52 : 1)], startPoint: .leading, endPoint: .trailing) }
                 if page == .hello {
                     Wordmark(height: plan.name)
                         .mask { Laid(done: here || still ? 1 : 0) }
-                        .animation(.easeInOut(duration: entrance).delay(0.15), value: here)
+                        .animation(.easeInOut(duration: 1.2).delay(0.25), value: here)
                         .position(plan.title)
                         .transition(still ? .opacity : .modifier(active: Away(isAway: true), identity: Away(isAway: false)))
                 }
@@ -100,32 +98,6 @@ struct WelcomeScene: View {
     }
 }
 
-/// While the app opens: the name is laid down with its thread, and the app is
-/// behind it. It hides nothing that isn't loading anyway, and a touch ends it.
-struct Splash: View {
-    let done: () -> Void
-    @State private var leaving = false
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        GeometryReader { g in
-            let safe = g.safeAreaInsets
-            WelcomeScene(page: .hello, form: .name, isBack: false,
-                         plan: .init(.init(width: g.size.width + safe.leading + safe.trailing, height: g.size.height + safe.top + safe.bottom), safe: safe, isAlone: true),
-                         leaving: leaving, entrance: 0.7)
-                .ignoresSafeArea()
-        }
-        .contentShape(.rect).onTapGesture(perform: leave)
-        .task {
-            do { try await Task.sleep(for: .seconds(still ? 0.6 : 1.25)) } catch { return }
-            leave()
-        }
-    }
-    private func leave() {
-        guard !leaving else { return }
-        withAnimation(.smooth(duration: still ? 0.25 : 0.45)) { leaving = true } completion: { done() }
-    }
-}
-
 /// Smaller, out of focus and gone.
 struct Away: ViewModifier {
     let isAway: Bool
@@ -133,7 +105,7 @@ struct Away: ViewModifier {
 }
 
 /// Uncovers the name from its first letter on, with the thread under it.
-private struct Laid: View, @preconcurrency Animatable {
+struct Laid: View, @preconcurrency Animatable {
     var done: Double
     var animatableData: Double { get { done } set { done = newValue } }
     var body: some View {

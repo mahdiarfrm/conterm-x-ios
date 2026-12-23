@@ -10,6 +10,8 @@ struct RootView: View {
     #else
     @State private var splashing = true
     #endif
+    /// The splash lets the app through.
+    @State private var isIn = false
     /// From a code that the camera read.
     @State private var link: MachineLink?
     @State private var columns = NavigationSplitViewVisibility.automatic
@@ -139,6 +141,8 @@ struct RootView: View {
         .onChange(of: selected, initial: true) { _, r in Watcher.shared.shown = r }
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
+        // It settles from larger: from smaller, its edges would be seen.
+        .scaleEffect(splashing && !isIn && !still ? 1.16 : 1)
         .accessibilityHidden(welcome != nil)
         .overlay {
             if let w = welcome {
@@ -147,7 +151,7 @@ struct RootView: View {
                     .transition(still ? .opacity : .scale(scale: 1.15).combined(with: .opacity))
             }
         }
-        .overlay { if splashing { Splash { splashing = false } } }
+        .overlay { if splashing { Splash { withAnimation(Splash.through) { isIn = true } } done: { splashing = false } } }
         .task {
             #if DEBUG
             if let w = Staging.welcome { welcome = await w(fleet); return }
@@ -243,11 +247,11 @@ struct HomeView: View {
     @State private var name = ""
     @State private var ending: Fleet.Item?
     @State private var replying: Reply?
+    @State private var browsing: Fleet.Item?
     @State private var problems = Problems()
     @State private var tailnet = Tailnet.shared
 
     enum Sheet: Identifiable {
-    @State private var browsing: Fleet.Item?
         case add, machines, settings
         var id: Self { self }
     }
@@ -279,11 +283,11 @@ struct HomeView: View {
             #if DEBUG
             .task { for await step in Staging.steps() where step == "ending" { ending = fleet.items().last } }
             #endif
+            .sheet(item: $browsing) { i in if let m = fleet[i.machine] { FileBrowser(machine: m, start: i.session.panes.lazy.compactMap { m.panes[$0]?.cwd }.first ?? i.session.cwd) } }
             .sheet(item: $replying) { ReplyView(name: $0.name, model: $0.model, pane: $0.id) }
             .shows(problems)
             .sensoryFeedback(.warning, trigger: fleet.items().count { Fleet.Group($0.session.agent) == .waiting }) { $1 > $0 }
             .focusedSceneValue(\.list, .init(new: fleet.machines.first { $0.state == .ready }.map { m in { new(m) } },
-            .sheet(item: $browsing) { i in if let m = fleet[i.machine] { FileBrowser(machine: m, start: i.session.panes.lazy.compactMap { m.panes[$0]?.cwd }.first ?? i.session.cwd) } }
                                              machines: { sheet = .machines }, settings: { sheet = .settings }))
             #if DEBUG
             .onAppear { sheet = Staging.sheet }
@@ -466,11 +470,11 @@ struct HomeView: View {
             }
             .contextMenu {
                 if waits { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) } }
+                Button("Browse Files", systemImage: "folder") { browsing = item }
                 Button("Rename", systemImage: "pencil") { rename(item) }
                 Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
             } preview: {
                 if let m = fleet[item.machine], let p = m.waiting(in: item.session) ?? item.session.panes.first {
-                Button("Browse Files", systemImage: "folder") { browsing = item }
                     ScreenView(model: m, pane: p).frame(width: 340, height: 230)
                 }
             }
