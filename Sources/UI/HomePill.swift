@@ -7,7 +7,6 @@ struct HomePill: View {
     @Binding var search: String
     let new: (MachineModel) -> Void
     let machines: () -> Void
-    let add: () -> Void
     @State private var searching = false
     @FocusState private var focused: Bool
     @Namespace private var glass
@@ -16,26 +15,26 @@ struct HomePill: View {
     private var ready: [MachineModel] { fleet.machines.filter { $0.state == .ready } }
 
     var body: some View {
-        GlassEffectContainer(spacing: 16) {
+        GlassEffectContainer(spacing: 8) {
             HStack(spacing: 10) {
                 if searching {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Sessions", text: $search).focused($focused).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
                     }
-                    .padding(.horizontal, 18).frame(height: 52)
+                    .padding(.horizontal, 18).frame(height: Grid.bar)
                     .glassEffect(.regular.interactive(), in: .capsule).glassEffectID("search", in: glass)
                     round("xmark", "Stop Searching") { turn(false) }.glassEffectID("machines", in: glass)
                 } else {
                     round("magnifyingglass", "Search") { turn(true) }.glassEffectID("search", in: glass)
                     newSession
-                        .buttonStyle(.plain)
+                        .buttonStyle(Pressed(depth: 0.94))
                         .glassEffect(.regular.interactive(), in: .capsule).glassEffectID("new", in: glass)
                     round("desktopcomputer", "Machines", machines).glassEffectID("machines", in: glass)
                 }
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 8)
+        .padding(.horizontal, Grid.margin).padding(.vertical, 8)
         .onChange(of: focused) { if !focused, search.isEmpty, searching { turn(false) } }
     }
 
@@ -45,14 +44,14 @@ struct HomePill: View {
     }
 
     private func round(_ symbol: String, _ label: LocalizedStringKey, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: symbol).font(.body.weight(.medium)).frame(width: 52, height: 52).contentShape(.circle) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+        Button(action: f) { Image(systemName: symbol).font(.body.weight(.medium)).frame(width: Grid.bar, height: Grid.bar).contentShape(.circle) }
+            .buttonStyle(Pressed(depth: 0.94)).accessibilityLabel(label)
             .glassEffect(.regular.interactive(), in: .circle)
     }
 
     private var face: some View {
         Label("New Session", systemImage: "plus").font(.body.weight(.semibold)).lineLimit(1)
-            .padding(.horizontal, 22).frame(height: 52).contentShape(.capsule)
+            .frame(maxWidth: .infinity).frame(height: Grid.bar).contentShape(.capsule)
     }
     @ViewBuilder private var newSession: some View {
         if ready.count > 1 { Menu { ForEach(ready) { m in Button(m.machine.name, systemImage: "desktopcomputer") { new(m) } } } label: { face } }

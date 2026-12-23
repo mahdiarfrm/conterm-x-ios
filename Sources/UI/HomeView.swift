@@ -54,8 +54,9 @@ struct RootView: View {
 
     private var wide: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            HomeView(fleet: fleet, selected: $selected)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 340)
+            HomeView(fleet: fleet, selected: $selected) { withAnimation(still ? nil : .smooth) { columns = .detailOnly } }
+                .navigationSplitViewColumnWidth(min: 320, ideal: 360)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             if let selected, let m = fleet[selected.machine] {
                 SessionView(ref: selected, machine: m, app: app, fleet: fleet, selected: $selected, showsBack: columns == .detailOnly) {
@@ -63,7 +64,7 @@ struct RootView: View {
                 }
                 .id(selected)
             } else {
-                ContentUnavailableView { Label { Text("No Session Open") } icon: { DotSphere(size: 120).padding(.bottom, 8) } } description: { Text("Choose one from the list.") }
+                ContentUnavailableView { Label { Text("No Session Open") } icon: { DotMark(size: 120, form: .sphere).padding(.bottom, 8) } } description: { Text("Choose one from the list.") }
                     .background(Color(uiColor: .terminal).ignoresSafeArea())
             }
         }
@@ -133,12 +134,18 @@ private struct Growing: ViewModifier, @preconcurrency Animatable {
 struct HomeView: View {
     let fleet: Fleet
     @Binding var selected: SessionRef?
+    /// Puts away the sidebar this is in.
+    var hide: (() -> Void)?
+    /// Its size class can't tell: a sidebar is compact.
+    private var isAside: Bool { hide != nil }
+    @State private var pull = 0.0
+    @State private var room = 0.0
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.colorScheme) private var scheme
     @State private var search = ""
     @State private var only: UUID?
     @State private var sheet: Sheet?
     @State private var renaming: Fleet.Item?
-    @Environment(\.horizontalSizeClass) private var width
     @Environment(RowFrames.self) private var rows: RowFrames?
     @State private var name = ""
     @State private var ending: Fleet.Item?
@@ -161,21 +168,7 @@ struct HomeView: View {
 
     var body: some View {
         list
-            .navigationTitle("Sessions")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if fleet.machines.count > 1 {
-                            Picker("Show", selection: $only) {
-                                Text("All Machines").tag(UUID?.none)
-                                ForEach(fleet.machines) { Text($0.machine.name).tag(UUID?.some($0.id)) }
-                            }
-                        }
-                        Button("Machines", systemImage: "desktopcomputer") { sheet = .machines }
-                        Button("Settings", systemImage: "gearshape") { sheet = .settings }
-                    } label: { Label("More", systemImage: "ellipsis") }
-                }
-            }
+            .toolbarVisibility(.hidden, for: .navigationBar)
             .sheet(item: $sheet) { s in
                 switch s {
                 case .add: MachineEditor(machine: nil, fleet: fleet)
@@ -213,77 +206,178 @@ struct HomeView: View {
             #endif
     }
 
-    /// Few enough at work, and each is given room.
-    private var showsWork: Bool { items.count { Fleet.Group($0.session.agent) == .working } < 3 }
+    // MARK: The list
 
-    @ViewBuilder private var list: some View {
-        if fleet.machines.isEmpty {
-            ContentUnavailableView {
-                VStack(spacing: 22) { DotSphere(size: 148); Wordmark(height: 48) }
-            } description: {
-                Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.")
-            } actions: {
-                Button { sheet = .add; if [.off, .expired].contains(tailnet.phase) { tailnet.signIn() } } label: { SignInLabel() }
-                    .buttonStyle(Inked(wide: false))
-                Button("Add Another Way") { sheet = .add }.controlSize(.large)
-            }
-        } else {
-            List(selection: $selected) {
-                if tailnet.phase == .expired || tailnet.phase == .approval { TailscaleSignIn(tailnet: tailnet) }
-                if tailnet.offline { if !items.isEmpty { Section { Label("You’re offline", systemImage: "wifi.slash").foregroundStyle(.secondary) } } }
-                else { ForEach(fleet.machines.filter { (only == nil || $0.id == only) && $0.state != .ready }) { MachineNotice(model: $0) } }
-                ForEach(Fleet.grouped(items), id: \.0) { group, items in
-                    Section(group.title) {
-                        ForEach(items) { item in
-                            Group {
-                                if width == .compact {
-                                    Button { selected = item.ref } label: { row(item).contentShape(.rect) }
-                                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?[item.ref] = $0.insetBy(dx: -16, dy: -10) }
-                                } else { NavigationLink(value: item.ref) { row(item) } }
-                            }
-                                .swipeActions(edge: .trailing) {
-                                    Button("End", systemImage: "xmark") { ending = item }.tint(.red)
-                                    Button("Rename", systemImage: "pencil") { rename(item) }.tint(.gray)
-                                }
-                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                    if group == .waiting { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) }.tint(.orange) }
-                                }
-                                .contextMenu {
-                                    if group == .waiting { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) } }
-                                    Button("Rename", systemImage: "pencil") { rename(item) }
-                                    Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
-                                } preview: {
-                                    if let m = fleet[item.machine], let p = m.waiting(in: item.session) ?? item.session.panes.first {
-                                        ScreenView(model: m, pane: p).frame(width: 340, height: 230)
-                                    }
-                                }
-                        }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            // Beside a terminal the sidebar keeps its own glass.
-            .background(width != .compact ? .clear : scheme == .dark ? Color(uiColor: .terminal) : Color(.systemGroupedBackground))
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HomePill(fleet: fleet, search: $search, new: new, machines: { sheet = .machines }, add: { sheet = .add })
-            }
-            .refreshable { fleet.reconnect(); try? await Task.sleep(for: .seconds(1)) }
-            .overlay {
-                if items.isEmpty, tailnet.offline, !fleet.machines.contains(where: { $0.state == .ready }) {
-                    ContentUnavailableView("You’re Offline", systemImage: "wifi.slash", description: Text("Your sessions keep running. They are back here when the network is."))
-                } else if items.isEmpty, fleet.machines.contains(where: { $0.state == .ready }) {
-                    if search.isEmpty {
-                        ContentUnavailableView { Label { Text("No Sessions") } icon: { DotSphere(size: 120).padding(.bottom, 8) } } description: { Text("Nothing is running. Start something.") }
-                    } else { ContentUnavailableView.search(text: search) }
-                }
+    /// One after the other, headers and notices too: a list moves them to
+    /// their new places by itself.
+    private enum Line: Identifiable {
+        case title, offline, tailnet, notice(MachineModel), header(Fleet.Group), hero(Fleet.Item), row(Fleet.Item), nothing
+        var id: AnyHashable {
+            switch self {
+            case .title: "title"; case .offline: "offline"; case .tailnet: "tailnet"; case .nothing: "nothing"
+            case .notice(let m): m.id; case .header(let g): g; case .hero(let i), .row(let i): i.ref
             }
         }
     }
-
-    private func row(_ i: Fleet.Item) -> some View {
-        SessionRow(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil, showsWork: showsWork)
+    private var lines: [Line] {
+        var all: [Line] = [.title]
+        if tailnet.phase == .expired || tailnet.phase == .approval { all.append(.tailnet) }
+        let away = fleet.machines.filter { (only == nil || $0.id == only) && $0.state != .ready }
+        if tailnet.offline { all.append(.offline) } else { all += away.map(Line.notice) }
+        let groups = Fleet.grouped(items)
+        for (g, items) in groups {
+            all.append(.header(g))
+            for (n, i) in items.enumerated() { all.append(g == .working && n == 0 && search.isEmpty ? .hero(i) : .row(i)) }
+        }
+        if groups.isEmpty, !search.isEmpty || (away.isEmpty && !tailnet.offline) { all.append(.nothing) }
+        return all
     }
+
+    private var list: some View {
+        ZStack {
+            (scheme == .dark ? Color(uiColor: .terminal) : Color(white: 0.965)).ignoresSafeArea()
+            Aurora(page: .ready, moves: false, strength: scheme == .dark ? 0.34 : 0.5).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            if fleet.machines.isEmpty { first } else { sessions }
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["CX_STAGE_GRID"] != nil { Staging.GridLines() }
+            #endif
+        }
+    }
+
+    private var sessions: some View {
+        let lines = lines
+        return Group {
+            if !isAside {
+                List {
+                    ForEach(Array(lines.enumerated()), id: \.element.id) { n, line in
+                        show(line).modifier(Arriving(order: n))
+                            .listRowInsets(.init(top: 0, leading: Grid.margin, bottom: 0, trailing: Grid.margin))
+                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 0)
+            } else {
+                // A sidebar gives a list margins of its own, off the grid.
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { n, line in show(line).modifier(Arriving(order: n)) }
+                    }
+                    .frame(width: max(0, room - 2 * Grid.margin)).frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { room = $0 }
+        .scrollContentBackground(.hidden).scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.18), value: lines.map(\.id))
+        .refreshable {
+            fleet.machines.forEach { $0.state == .ready ? $0.refresh() : $0.retry() }
+            try? await Task.sleep(for: .seconds(0.8))
+        }
+        .onScrollGeometryChange(for: Double.self) { max(0, -($0.contentOffset.y + $0.contentInsets.top)) } action: { pull = $1 }
+        .overlay(alignment: .top) {
+            if pull > 4 { DotMark(form: .connecting).scaleEffect(min(1, pull / 60)).opacity(min(1, pull / 60)).padding(.top, max(0, pull / 2 - 14)) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HomePill(fleet: fleet, search: $search, new: new, machines: { sheet = .machines })
+        }
+        // The X takes the place of the system's spinner.
+        .onAppear { UIRefreshControl.appearance().tintColor = .clear }
+    }
+
+    @ViewBuilder private func show(_ line: Line) -> some View {
+        switch line {
+        case .title: title
+        case .header(let g):
+            Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+        case .hero(let i): card(i) { HeroCard(said: said(i)) }
+        case .row(let i): card(i) { SessionRow(said: said(i)) }
+        case .notice(let m): MachineNotice(model: m).padding(.top, 12)
+        case .offline: Notice("You’re Offline", detail: "Sessions come back with the network.") { Image(systemName: "wifi.slash") }.padding(.top, 12)
+        case .tailnet: TailnetNotice(tailnet: tailnet).padding(.top, 12)
+        case .nothing: nothing
+        }
+    }
+
+    private var nothing: some View {
+        VStack(spacing: 24) {
+            DotMark(size: 132, form: .sphere)
+            VStack(spacing: 8) {
+                Text(search.isEmpty ? "Nothing Running" : "No Matches").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
+                Text(search.isEmpty ? "Start a session, and it stays when you leave." : "No session is called that.").font(.subheadline).foregroundStyle(Color.detail)
+            }
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 96)
+    }
+
+    private var title: some View {
+        HStack(spacing: 8) {
+            Text("Sessions").font(.largeTitle.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Menu {
+                if fleet.machines.count > 1 {
+                    Picker("Show", selection: $only) {
+                        Text("All Machines").tag(UUID?.none)
+                        ForEach(fleet.machines) { Text($0.machine.name).tag(UUID?.some($0.id)) }
+                    }
+                }
+                Button("Machines", systemImage: "desktopcomputer") { sheet = .machines }
+                Button("Settings", systemImage: "gearshape") { sheet = .settings }
+            } label: { RoundFace(symbol: "ellipsis") }
+                .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More")
+            if let hide {
+                Button(action: hide) { RoundFace(symbol: "sidebar.left") }
+                    .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Hide Sidebar")
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var first: some View {
+        VStack(spacing: 32) {
+            DotMark(size: 148, form: .sphere)
+            VStack(spacing: 12) {
+                Wordmark(height: 52)
+                Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.").foregroundStyle(Color.detail).multilineTextAlignment(.center)
+            }
+            VStack(spacing: 10) {
+                Button { sheet = .add; if [.off, .expired].contains(tailnet.phase) { tailnet.signIn() } } label: { SignInLabel() }.buttonStyle(Inked())
+                Button { sheet = .add } label: { Text("Add Another Way").font(.body.weight(.medium)).frame(maxWidth: .infinity).frame(height: Grid.bar).contentShape(.capsule) }
+                    .buttonStyle(Pressed()).glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
+        .frame(maxWidth: 420).padding(.horizontal, Grid.margin)
+    }
+
+    private func said(_ i: Fleet.Item) -> Said { .init(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil) }
+
+    private func card(_ item: Fleet.Item, @ViewBuilder _ face: () -> some View) -> some View {
+        let waits = Fleet.Group(item.session.agent) == .waiting
+        return Button { selected = item.ref } label: { face().modifier(Card(isSelected: isAside && selected == item.ref)) }
+            .buttonStyle(Pressed())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?[item.ref] = $0 }
+            .accessibilityAddTraits(selected == item.ref ? .isSelected : [])
+            .padding(.bottom, 8)
+            .swipeActions(edge: .trailing) {
+                Button("End", systemImage: "xmark") { ending = item }.tint(.red)
+                Button("Rename", systemImage: "pencil") { rename(item) }.tint(.gray)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if waits { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) }.tint(.orange) }
+            }
+            .contextMenu {
+                if waits { Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(item) } }
+                Button("Rename", systemImage: "pencil") { rename(item) }
+                Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
+            } preview: {
+                if let m = fleet[item.machine], let p = m.waiting(in: item.session) ?? item.session.panes.first {
+                    ScreenView(model: m, pane: p).frame(width: 340, height: 230)
+                }
+            }
+    }
+
     private struct Reply: Identifiable { var id: String, name: String, model: MachineModel }
     private func reply(_ i: Fleet.Item) {
         guard let m = fleet[i.machine], let p = m.waiting(in: i.session) else { return }
@@ -296,91 +390,5 @@ struct HomeView: View {
             let id = try await m.newSession(named: nil)
             selected = .init(machine: m.id, session: id)
         }
-    }
-}
-
-private struct SessionRow: View {
-    let item: Fleet.Item
-    let model: MachineModel?
-    let showsMachine: Bool
-    let showsWork: Bool
-    private var isLarge: Bool { showsWork && Fleet.Group(item.session.agent) == .working }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            StateMark(group: .init(item.session.agent), size: isLarge ? 64 : 24).padding(.vertical, isLarge ? 4 : 0)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.session.name.isEmpty ? "Session" : item.session.name).lineLimit(1)
-                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                if let last { last.font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let t = panes.compactMap(\.changed).max() {
-                    TimelineView(.everyMinute) { now in Text(Self.age(now.date.timeIntervalSince1970 - t)) }.font(.subheadline).foregroundStyle(.secondary)
-                }
-                if item.session.panes.count > 1 {
-                    Label("\(item.session.panes.count)", systemImage: "rectangle.split.2x1").labelStyle(.titleAndIcon).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        .accessibilityLabel("\(item.session.panes.count) terminals")
-                }
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var panes: [Cx.PaneInfo] { item.session.panes.compactMap { model?.panes[$0] } }
-    static func age(_ s: Double) -> String {
-        s < 60 ? String(localized: "now") : Duration.seconds(s).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
-    }
-    /// A failed command first, then what was printed last. An older server
-    /// doesn't say, and the command stands in for it.
-    private var last: Text? {
-        if let l = (panes.first { $0.agent?.phase == .attention } ?? panes.max { ($0.changed ?? 0) < ($1.changed ?? 0) })?.line, !l.isEmpty, !panes.contains(where: { $0.running != true && ($0.exitCode ?? 0) != 0 }) { return Text(l) }
-        return command
-    }
-    private var command: Text? {
-        guard let p = panes.first(where: { $0.running == true }) ?? panes.first, let c = p.command, !c.isEmpty else { return nil }
-        guard p.running != true, let code = p.exitCode, code != 0 else { return Text(c) }
-        return Text("\(Text(Image(systemName: "xmark.circle.fill")).foregroundStyle(.red).accessibilityLabel("Failed")) \(c)")
-    }
-    /// Where it is.
-    private var detail: String {
-        var parts: [String] = []
-        if showsMachine, let model { parts.append(model.machine.name) }
-        if let p = SessionLayout.folder(panes.first?.cwd ?? item.session.cwd) { parts.append(p) }
-        return parts.joined(separator: "  ·  ")
-    }
-}
-
-/// A machine that can't be asked, or hasn't answered yet.
-private struct MachineNotice: View {
-    let model: MachineModel
-    @State private var explains = false
-    var body: some View {
-        Section {
-            HStack(spacing: 12) {
-                switch model.state {
-                case .lost(let why):
-                    let shut = why == TCPLink.shut.errorDescription
-                    Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.machine.name)
-                        Text(why).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Group {
-                        if shut { Button("Turn On…") { explains = true } } else { Button("Retry") { model.retry() } }
-                    }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
-                default:
-                    GlassX(size: 26).frame(width: 28)
-                    Text("Connecting to \(model.machine.name)").foregroundStyle(.secondary)
-                }
-            }
-        }
-        .alert("Open \(model.machine.name) to This Device", isPresented: $explains) {
-            Button("Try Again") { model.retry() }
-            Button("Close", role: .cancel) {}
-        } message: { Text(OfferedMachines.how) }
     }
 }

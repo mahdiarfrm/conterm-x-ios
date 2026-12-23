@@ -30,7 +30,7 @@ struct WelcomeScene: View {
                             .animation(still ? .easeInOut(duration: 0.3) : .spring(duration: 1.2, bounce: 0.1), value: joined ? 2 : busy ? 1 : 0)
                             .frame(width: side * 1.2, height: side).position(middle).transition(change)
                     }
-                    if page == .ready { DotSphere(size: side * 0.62).position(middle).transition(change) }
+                    if page == .ready { DotMark(size: side * 0.62, form: .sphere).position(middle).transition(change) }
                     letter(side, name(g.size)).position(xSpot(name(g.size), middle))
                     if page == .hello {
                         Image("Wordmark").resizable().foregroundStyle(.primary).frame(width: name(g.size), height: name(g.size) * 380 / 1190)
@@ -64,7 +64,7 @@ struct WelcomeScene: View {
     private func letter(_ side: Double, _ name: Double) -> some View {
         let p = LetterX.place, w = page == .hello ? name * p.width / LetterX.art.width : side * 0.42
         return ZStack {
-            if busy, page == .connect { GlassX(size: side * 0.44).transition(change) }
+            if busy, page == .connect { DotMark(size: side * 0.44, form: .connecting).transition(change) }
             else { LetterX(drawn: drawn, isLit: page == .hello ? drawn == 1 : joined).transition(.opacity) }
         }
         .frame(width: w, height: w * p.height / p.width)
@@ -74,9 +74,11 @@ struct WelcomeScene: View {
 
 /// The light of Conterm's welcome, in white and silver on black, and graphite
 /// on white. The one place here where anything fades into something else.
-private struct Aurora: View {
+struct Aurora: View {
     let page: Welcome.Page
-    let spread, strength: Double
+    /// Still where it is only a ground for something else.
+    var moves = true
+    var spread = 1.0, strength = 1.0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -95,7 +97,8 @@ private struct Aurora: View {
     var body: some View {
         GeometryReader { g in
             let side = max(g.size.width, g.size.height), dark = scheme == .dark, fields = Self.fields(page)
-            Loop(rate: 60) { t in
+            Loop(rate: moves ? 60 : 0.01) { time in
+                let t = moves ? time : 0
                 ZStack {
                     ForEach(fields.indices, id: \.self) { i in
                         let f = fields[i], n = Double(i)

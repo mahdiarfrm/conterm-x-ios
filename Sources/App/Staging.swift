@@ -52,23 +52,54 @@ enum Staging {
             }
         }
     }
+    /// The grid of the lists: margins, and where icons and texts begin.
+    struct GridLines: View {
+        var body: some View {
+            GeometryReader { g in
+                let xs: [CGFloat] = [Grid.margin, Grid.margin + Grid.pad, Grid.margin + Grid.pad + Grid.icon + Grid.gap, g.size.width - Grid.margin - Grid.pad, g.size.width - Grid.margin]
+                Canvas { c, s in
+                    for y in stride(from: 0, to: s.height, by: 8) { c.fill(Path(CGRect(x: 0, y: y, width: s.width, height: 0.5)), with: .color(.cyan.opacity(0.16))) }
+                    for x in xs { c.fill(Path(CGRect(x: x - 0.25, y: 0, width: 0.75, height: s.height)), with: .color(.red.opacity(0.8))) }
+                }
+            }
+            .ignoresSafeArea().allowsHitTesting(false)
+        }
+    }
+
+    /// Films the dots frame by frame: every one of a second and more at 60 a
+    /// second, and a strip of sixteen.
     static func strips() {
         guard let to = ProcessInfo.processInfo.environment["CX_STAGE_STRIPS"] else { return }
-        for dark in [true, false] {
-            let xs = VStack(spacing: 24) {
-                ForEach(0..<2) { row in HStack(spacing: 24) { ForEach(0..<8) { GlassXCanvas(form: .at(Double(row * 8 + $0) / 16 * GlassX.Form.period), size: 130) } } }
-                HStack(spacing: 24) { ForEach([16, 22, 28, 40, 64], id: \.self) { GlassXCanvas(form: .full, size: $0) }; GlassXCanvas(form: .full, size: 130).opacity(0.35) }
-            }
-            let dots = VStack(spacing: 24) {
-                ForEach(0..<2) { row in HStack(spacing: 24) { ForEach(0..<8) { DotSphere.frame(Double(row * 8 + $0) / 16 * DotCube.period, size: 130) } } }
-                HStack(spacing: 24) { ForEach([16, 22, 28, 40, 64], id: \.self) { DotSphere.frame(1, size: $0) } }
-            }
-            for (name, v) in [("x", AnyView(xs)), ("dots", AnyView(dots))] {
-                let r = ImageRenderer(content: v.padding(24).background(dark ? Color.black : .white).environment(\.colorScheme, dark ? .dark : .light))
-                r.scale = 1.5
-                try? r.uiImage?.pngData()?.write(to: URL(fileURLWithPath: to + "/strip-\(name)-\(dark ? "dark" : "light").png"))
+        typealias Film = (name: String, side: CGFloat, scale: CGFloat, seconds: Double, form: (Double) -> DotMark.Form)
+        let films: [Film] = [("x", 160, 3, 5, { _ in .connecting }), ("x28", 28, 6, 4, { _ in .connecting }),
+                             ("morph", 160, 3, 8, { $0 < 1.4 ? .sphere : $0 < 4 ? .connecting : $0 < 5 ? .connected : $0 < 6.6 ? .lost : .sphere })]
+        for f in films {
+            for dark in [true, false] {
+                let swarm = Swarm(), name = "\(f.name)-\(dark ? "dark" : "light")", dir = to + "/film-" + name
+                try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                let full = f.side * 1.4, count = Int(f.seconds * 60)
+                var strip: [UIImage] = []
+                let format = UIGraphicsImageRendererFormat(); format.scale = 1
+                for i in 0..<count {
+                    let t = Double(i) / 60
+                    let r = ImageRenderer(content: Canvas { c, s in
+                        swarm.advance(to: t, form: f.form(t), side: f.side, finger: nil, calm: false)
+                        swarm.draw(&c, at: .init(x: s.width / 2, y: s.height / 2), dark: dark, landing: [])
+                    }.frame(width: full, height: full).background(dark ? Color.black : .white))
+                    r.scale = f.scale
+                    guard let image = r.uiImage else { continue }
+                    try? image.pngData()?.write(to: URL(fileURLWithPath: dir + String(format: "/%04d.png", i)))
+                    if i % (count / 16) == 0, strip.count < 16 { strip.append(image) }
+                }
+                let cell = 236.0
+                let sheet = UIGraphicsImageRenderer(size: .init(width: cell * 8, height: cell * 2), format: format).image { _ in
+                    for (i, s) in strip.enumerated() { s.draw(in: .init(x: Double(i % 8) * cell, y: Double(i / 8) * cell, width: cell, height: cell)) }
+                }
+                try? sheet.pngData()?.write(to: URL(fileURLWithPath: to + "/strip-\(name).png"))
             }
         }
+        for (name, l) in [("large", DotLetter.large), ("medium", .medium), ("small", .small), ("tiny", .tiny)] { print("dots", name, l.dots.count) }
+        try? "done".write(toFile: to + "/films.txt", atomically: true, encoding: .utf8)
     }
     private static var typed = false
     static func live(_ pane: PaneModel) {

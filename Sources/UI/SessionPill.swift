@@ -77,11 +77,11 @@ struct SessionPill: View {
 
     @ViewBuilder private var state: some View {
         switch pane?.state {
-        case .connecting where pane?.drawn == true, .lost where pane?.drawn == true: GlassX(size: 22)
+        case .connecting where pane?.drawn == true, .lost where pane?.drawn == true: DotMark(size: 22, form: .connecting)
         case .ended: Image(systemName: "stop.circle").foregroundStyle(.secondary)
         default:
             switch group {
-            case .working: DotSphere(size: 22)
+            case .working: DotMark(size: 22, form: .sphere)
             case .waiting, .done: Image(systemName: group.symbol).foregroundStyle(group.tint)
             case .idle: EmptyView()
             }
@@ -176,8 +176,8 @@ struct Opening: View {
         _gone = State(initialValue: model.drawn)
     }
 
-    private var phase: GlassX.Phase {
-        switch model.state { case .live, .ended: .done; case .lost: .failed; case .connecting: .loop }
+    private var phase: DotMark.Form {
+        switch model.state { case .live, .ended: .connected; case .lost: .lost; case .connecting: .connecting }
     }
     @ViewBuilder private var words: some View {
         if case .lost(let why) = model.state {
@@ -185,18 +185,18 @@ struct Opening: View {
             Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Try Again", action: retry).buttonStyle(.glass).controlSize(.large).padding(.top, 10)
         } else {
-            Text("Connecting to \(machine)").font(.subheadline).foregroundStyle(.secondary).opacity(phase == .done ? 0 : 1)
+            Text("Connecting to \(machine)").font(.subheadline).foregroundStyle(.secondary).opacity(phase == .connected ? 0 : 1)
         }
     }
     private var picture: some View {
         VStack(spacing: 18) {
-            GlassX(size: 116, phase: phase).scaleEffect(gone && !still ? 2.6 : 1)
+            DotMark(size: 116, form: phase).scaleEffect(gone && !still ? 2.6 : 1)
             VStack(spacing: 6) { words }.frame(minHeight: 60, alignment: .top)
         }
         .padding(32).opacity(gone ? 0 : 1)
     }
-    private func feel(_ was: GlassX.Phase, _ now: GlassX.Phase) -> SensoryFeedback? {
-        switch now { case .done: .success; case .failed: .error; case .loop: nil }
+    private func feel(_ was: DotMark.Form, _ now: DotMark.Form) -> SensoryFeedback? {
+        switch now { case .connected: .success; case .lost: .error; default: nil }
     }
 
     var body: some View {
@@ -207,7 +207,7 @@ struct Opening: View {
         .allowsHitTesting(!gone)
         .accessibilityHidden(gone)
         .task(id: phase) {
-            guard phase == .done else { return }
+            guard phase == .connected else { return }
             // The strokes finish first; one idea at a time.
             try? await Task.sleep(for: .seconds(still ? 0.1 : 0.4))
             withAnimation(still ? .easeInOut(duration: 0.25) : .smooth(duration: 0.45)) { gone = true }

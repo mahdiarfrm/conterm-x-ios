@@ -72,7 +72,7 @@ struct OfferedMachines: View {
             if tailnet.phase == .running {
                 Section {
                     if fleet.looking {
-                        HStack(spacing: 12) { GlassX(size: 24).frame(width: 28); Text("Looking for your machines") }
+                        HStack(spacing: 12) { DotMark(size: 24, form: .connecting).frame(width: 28); Text("Looking for your machines") }
                     } else {
                         Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(.secondary)
                         Button("Look Again") { Task { await fleet.look() } }

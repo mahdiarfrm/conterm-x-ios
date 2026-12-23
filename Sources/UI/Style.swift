@@ -30,17 +30,78 @@ extension Fleet.Group {
     }
 }
 
+/// The one grid all screens are on.
+enum Grid {
+    static let margin: CGFloat = 20, pad: CGFloat = 16, icon: CGFloat = 28, gap: CGFloat = 12
+    static let corner: CGFloat = 22, line: CGFloat = 4, bar: CGFloat = 52
+}
+
+extension Color {
+    /// Second to the text beside it, and still 4.5:1 or more on a card. Not a
+    /// system label: those fade in a sidebar whose window isn't in front.
+    static let detail = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.67, alpha: 1) : .init(white: 0.36, alpha: 1) })
+    static let text = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.97, alpha: 1) : .init(white: 0.06, alpha: 1) })
+}
+
+/// What the lists are made of: a quiet pane with a hairline edge.
+struct Card: ViewModifier {
+    var isSelected = false
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Grid.corner, style: .continuous), dark = scheme == .dark
+        let fill = dark ? Color.white.opacity(isSelected ? 0.14 : 0.065) : isSelected ? Color.black.opacity(0.07) : Color.white.opacity(0.8)
+        content
+            .background(fill, in: shape)
+            .overlay { shape.strokeBorder(dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08), lineWidth: 0.5) }
+            .contentShape(shape)
+    }
+}
+
+/// Gives way under the finger and springs back.
+struct Pressed: ButtonStyle {
+    var depth = 0.97
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? depth : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.4), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: configuration.isPressed) { $1 }
+    }
+}
+
+/// Comes in from a little below, one after the other.
+struct Arriving: ViewModifier {
+    let order: Int
+    @State private var here = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content
+            .opacity(here ? 1 : 0).offset(y: here || still ? 0 : 22).scaleEffect(here || still ? 1 : 0.96)
+            .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.22).delay(still ? 0 : 0.035 * Double(min(order, 10)))) { here = true } }
+    }
+}
+
+/// A symbol in the middle of a round glass button.
+struct RoundFace: View {
+    let symbol: String
+    var body: some View { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(.circle) }
+}
+
 struct StateMark: View {
     let group: Fleet.Group
-    var size: CGFloat = 24
     var body: some View {
-        Group {
-            if group == .working { DotSphere(size: size) }
-            else { Image(systemName: group.symbol).foregroundStyle(group.tint) }
+        ZStack {
+            if group == .working { DotMark(form: .sphere).transition(.scale(scale: 0.5).combined(with: .opacity)) }
+            else {
+                Image(systemName: group.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(group == .idle ? Color.detail : group.tint)
+                    .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
         }
-        .frame(width: max(28, size))
+        .frame(width: Grid.icon, height: Grid.icon)
+        .animation(.spring(duration: 0.4, bounce: 0.35), value: group)
         .accessibilityElement()
-            .accessibilityLabel(Text(group.title))
+        .accessibilityLabel(Text(group.title))
     }
 }
 

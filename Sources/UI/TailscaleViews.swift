@@ -84,7 +84,7 @@ struct TailscaleSignIn: View {
     }
 
     private func waiting(_ what: LocalizedStringKey) -> some View {
-        HStack(spacing: 12) { GlassX(size: 24).frame(width: 28); Text(what) }
+        HStack(spacing: 12) { DotMark(size: 24, form: .connecting).frame(width: 28); Text(what) }
     }
     private var cancel: some View { Button("Cancel", role: .cancel) { Task { await tailnet.cancel() } } }
 }

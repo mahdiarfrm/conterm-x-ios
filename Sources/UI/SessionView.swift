@@ -105,7 +105,7 @@ struct SessionView: View {
             .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
             ContentUnavailableView {
-                VStack(spacing: 14) { GlassX(size: 96, phase: .failed); Text("Can’t Open the Session") }
+                VStack(spacing: 14) { DotMark(size: 96, form: .lost); Text("Can’t Open the Session") }
             } description: { Text(p) } actions: { Button("Try Again") { Task { await model.load() } }.buttonStyle(.glass) }
         } else if model.loaded {
             ContentUnavailableView {
@@ -114,7 +114,7 @@ struct SessionView: View {
                 Button("New Terminal") { problems.run { try await model.newTab() } }.buttonStyle(.glass)
             }
         } else {
-            VStack(spacing: 18) { GlassX(size: 116); Text("Connecting to \(machine.machine.name)").font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 60, alignment: .top) }
+            VStack(spacing: 18) { DotMark(size: 116, form: .connecting); Text("Connecting to \(machine.machine.name)").font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 60, alignment: .top) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

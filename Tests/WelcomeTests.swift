@@ -64,11 +64,9 @@ func colours() {
 }
 
 @MainActor func motion() {
-    let p = GlassX.Form.period, times = stride(from: 0, to: p, by: 0.05)
-    let length = { (f: GlassX.Form) in f.a.upperBound - f.a.lowerBound + f.b.upperBound - f.b.lowerBound }
-    check(times.allSatisfy { length(.at($0)) > 0.15 }, "the X never leaves the loop empty", "\(times.map { length(.at($0)) }.min()!)")
-    let a = GlassX.Form.at(p - 0.001), b = GlassX.Form.at(0)
-    check(abs(a.b.lowerBound - b.b.lowerBound) < 0.02 && length(a) - length(b) < 0.02, "the loop has no seam")
+    let sizes = [DotLetter.large, .medium, .small, .tiny].map(\.dots.count)
+    check((220...320).contains(sizes[0]) && (45...70).contains(sizes[2]) && sizes[3] < sizes[2], "the X has enough dots at every size", "\(sizes)")
+    check([DotLetter.large, .medium, .small].allSatisfy { l in Set(l.dots.filter(\.leads).map(\.piece)).count == 26 }, "each piece of the sphere has a dot of the X")
     let turned = DotCube.dots(at: DotCube.turning - 0.0001, round: true), start = DotCube.dots(at: 0, round: true)
     check(turned.allSatisfy { d in start.contains { abs($0.x - d.x) < 0.01 && abs($0.y - d.y) < 0.01 } }, "neither has the sphere")
 }
