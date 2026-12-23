@@ -23,6 +23,9 @@ struct ContermXApp: App {
             }
             .tint(.primary)
             .modifier(Looked())
+            #if DEBUG
+            .modifier(Staging.Zoomed())
+            #endif
         }
         .commands { AppCommands() }
     }

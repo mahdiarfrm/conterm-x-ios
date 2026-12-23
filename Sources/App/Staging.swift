@@ -30,6 +30,28 @@ enum Staging {
         if let l = ProcessInfo.processInfo.environment["CX_STAGE_LOOK"] { UserDefaults.standard.register(defaults: [Look.key: l]) }
     }
     /// CX_STAGE_STRIPS=folder writes moments of both loops there.
+    /// Shows a device's screen enlarged, for captures sharper than a window
+    /// of that size on an ordinary display.
+    struct Zoomed: ViewModifier {
+        static let zoom = ProcessInfo.processInfo.environment["CX_STAGE_ZOOM"].flatMap(Double.init) ?? 1
+        func body(content: Content) -> some View {
+            if Self.zoom == 1 { content } else {
+                GeometryReader { g in
+                    ZStack {
+                        content
+                        // Sheets are windows of their own, which don't enlarge.
+                        switch ProcessInfo.processInfo.environment["CX_STAGE_PAGE"] {
+                        case "machines": MachinesView(fleet: .shared)
+                        case "settings": SettingsView()
+                        default: EmptyView()
+                        }
+                    }
+                    .tint(.primary).safeAreaPadding(.top, 40).frame(width: g.size.width / Self.zoom, height: g.size.height / Self.zoom).scaleEffect(Self.zoom, anchor: .topLeading)
+                }
+                .ignoresSafeArea()
+            }
+        }
+    }
     static func strips() {
         guard let to = ProcessInfo.processInfo.environment["CX_STAGE_STRIPS"] else { return }
         for dark in [true, false] {
@@ -63,8 +85,13 @@ enum Staging {
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             let phone = env["CX_STAGE_PHONE"] == "1"
             let size = phone ? CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)
-            scene.sizeRestrictions?.minimumSize = size
-            scene.sizeRestrictions?.maximumSize = size
+            let z = Zoomed.zoom, shown = CGSize(width: size.width * z, height: size.height * z)
+            scene.sizeRestrictions?.minimumSize = shown
+            scene.sizeRestrictions?.maximumSize = shown
+            #if targetEnvironment(macCatalyst)
+            if z != 1 { scene.titlebar?.titleVisibility = .hidden }
+            #endif
+            if z != 1 { scene.windows.first?.traitOverrides.displayScale = 3 }
             if phone { scene.windows.first?.traitOverrides.horizontalSizeClass = .compact }
         }
         if let how = env["CX_STAGE_SIGNIN"] {
