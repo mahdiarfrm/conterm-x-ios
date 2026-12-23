@@ -1,4 +1,4 @@
-// Copied from conterm-x, Sources/CxCore/Protocol.swift at 5470204. Change it
+// Copied from conterm-x, Sources/CxCore/Protocol.swift at 346e7c7. Change it
 // there and copy it again; the two must agree.
 
 import Foundation
@@ -9,6 +9,13 @@ import Foundation
 /// then the payload. Control is JSON; terminal data is raw bytes, so output
 /// is never re-encoded on its way to the screen.
 public enum Cx {
+    /// How `cx attach` stands with another machine. It sets this as the title,
+    /// for the app that shows its terminal; any other terminal would show it
+    /// to the user, so it is sent only from a pane of the app's.
+    public enum Link: String, Sendable {
+        case connecting = "cx:connecting", connected = "cx:connected", lost = "cx:lost"
+    }
+
     /// Bumped only for changes an older peer would misread. New optional
     /// JSON fields do not count: the server outlives app updates, so an old
     /// server and a new client is the normal case, not an edge case.
@@ -87,12 +94,18 @@ public enum Cx {
         public var agent: Agent?
         /// `dial`, `lend`: a TCP port, on `text`'s machine as the server sees it.
         public var port: UInt16?
+        /// `read`: only the screen, without its history, and at most so many
+        /// lines from its end. An older server sends everything.
+        public var lines: Int?
         /// `tailnet`: who else may come in.
         public var allow: [String]?
         /// `tailnet`: turn it on or off. `stop`: even with shells running.
         /// `login`: false to give up on one that waits. `watch`: `output`
         /// events too.
         public var on: Bool?
+        /// `attach`, `send`, `watch`: the phone or tablet that asks, by an ID it
+        /// made up. Files for the user go to the one they typed on last.
+        public var device: String?
         public init(op: Op, id: String? = nil) { self.op = op; self.id = id }
     }
 
@@ -156,9 +169,13 @@ public enum Cx {
         public var placement: Placement?
         public var label: String?
         public var text: String?
-        /// `output`: `line` and `changed` of the pane.
+        /// `output`: `line`, `changed` and `title` of the pane. An older server
+        /// leaves out the title.
         public var line: String?
+        public var title: String?
         public var changed: Double?
+        /// `browse`: how large the file is.
+        public var bytes: Int64?
         public init(_ event: Kind, pane: String? = nil, session: String? = nil) {
             self.event = event; self.pane = pane; self.session = session
         }
@@ -346,5 +363,33 @@ public enum Cx {
             buffer = buffer.count == 5 + n ? Data() : Data(buffer[(s + 5 + n)...])
             return (kind, payload)
         }
+    }
+}
+
+/// Where a machine is found on the tailnet, as a link a phone can scan. It
+/// holds no secret: the server asks Tailscale who calls, whoever has the link.
+public struct MachineLink: Equatable, Sendable {
+    public static let scheme = "conterm-x"
+    public var name: String
+    public var host: String
+    public var port: UInt16
+    public init(name: String, host: String, port: UInt16) { self.name = name; self.host = host; self.port = port }
+
+    public init?(_ text: String) {
+        guard let c = URLComponents(string: text), c.scheme?.lowercased() == Self.scheme, c.host == "machine" else { return nil }
+        func value(_ n: String) -> String? { c.queryItems?.first { $0.name == n }?.value }
+        guard let host = value("host"), !host.isEmpty, host.utf8.count <= 253,
+              host.unicodeScalars.allSatisfy({ $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil || "-.:".unicodeScalars.contains($0)) }),
+              let port = value("port").flatMap(UInt16.init), port > 0 else { return nil }
+        // It is shown to the user, so it can't be long or break the line.
+        let name = String((value("name") ?? "").filter { !$0.isNewline && !$0.unicodeScalars.contains { $0.properties.generalCategory == .control || $0.properties.generalCategory == .format } }.prefix(64))
+        self.init(name: name.isEmpty ? host : name, host: host, port: port)
+    }
+
+    public var text: String {
+        var c = URLComponents()
+        c.scheme = Self.scheme; c.host = "machine"
+        c.queryItems = [.init(name: "name", value: name), .init(name: "host", value: host), .init(name: "port", value: "\(port)")]
+        return c.string ?? ""
     }
 }
