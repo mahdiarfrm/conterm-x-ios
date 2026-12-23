@@ -24,6 +24,14 @@ indirect enum PaneTree: Equatable, Sendable {
         }
     }
 
+    /// How far down a pane begins when all of it is `height` high, with a
+    /// line of one point between splits.
+    func top(of id: String, in height: Double) -> Double {
+        guard case .split(let axis, let f, let a, let b) = self else { return 0 }
+        guard axis == .vertical else { return (a.panes.contains(id) ? a : b).top(of: id, in: height) }
+        let first = (height - 1) * f
+        return a.panes.contains(id) ? a.top(of: id, in: first) : first + 1 + b.top(of: id, in: height - 1 - first)
+    }
     func splitting(_ id: String, _ axis: Cx.Axis, with new: String) -> PaneTree? {
         switch self {
         case .pane(let mine): return mine == id ? .split(axis: axis, fraction: 0.5, self, .pane(new)) : nil

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// What is going on, in dots: a sphere for work, the X for a connection.
-/// One turns into the other, dot by dot.
+/// Something is on its way: the X, in dots that waves run through.
 struct DotMark: View {
     typealias Form = Swarm.Form
     var size: CGFloat = 28
@@ -60,19 +59,17 @@ struct DotFieldView: View {
 extension Swarm {
     func draw(_ c: inout GraphicsContext, at o: CGPoint, dark: Bool, landing: [CGPoint] = []) {
         // Alike dots share a fill; one of its own for each would be slow.
-        var silver = [Path](repeating: Path(), count: 17), violet = silver
+        var silver = [Path](repeating: Path(), count: 17)
         for d in dots(around: o, landing: landing) {
             let at = CGRect(x: d.x - d.radius, y: d.y - d.radius, width: 2 * d.radius, height: 2 * d.radius)
             // Grey on white is fainter than the same grey on black.
             let light = dark ? d.brightness : pow(d.brightness, 0.68)
-            let s = Int((light * (1 - d.violet) * 16).rounded()), v = Int((min(1, light * 1.25) * d.violet * 16).rounded())
+            let s = Int((min(1, light) * 16).rounded())
             if s > 0 { silver[s].addEllipse(in: at) }
-            if v > 0 { violet[v].addEllipse(in: at) }
         }
-        let ink = dark ? Color(white: 0.95) : Color(white: 0.12), lit = Color(red: 0.518, green: 0.278, blue: 1)
+        let ink = dark ? Color(white: 0.95) : Color(white: 0.12)
         for i in 1...16 {
             if !silver[i].isEmpty { c.fill(silver[i], with: .color(ink.opacity(Double(i) / 16))) }
-            if !violet[i].isEmpty { c.fill(violet[i], with: .color(lit.opacity(Double(i) / 16))) }
         }
     }
 }

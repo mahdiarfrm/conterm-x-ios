@@ -7,7 +7,9 @@ final class SessionModel {
     let ref: SessionRef
     let machine: MachineModel
     private(set) var tabs: [SessionTab] = []
-    private(set) var name = ""
+    /// Follows what its agent's chat is about.
+    var name: String { info.map(machine.name(of:)) ?? "" }
+    private var info: Cx.SessionInfo?
     private(set) var loaded = false
     /// A new session is there a moment before its first shell.
     private(set) var hadTerminals = false
@@ -23,7 +25,7 @@ final class SessionModel {
 
     init(_ ref: SessionRef, on machine: MachineModel, app: Ghostty.App) {
         self.ref = ref; self.machine = machine; self.app = app
-        name = machine.sessions.first { $0.id == ref.session }?.name ?? ""
+        info = machine.sessions.first { $0.id == ref.session }
     }
 
     func model(_ pane: String) -> PaneModel {
@@ -50,7 +52,7 @@ final class SessionModel {
 
     func apply(_ s: Cx.SessionInfo, live: Set<String>) {
         let before = order
-        name = s.name
+        info = s
         let new = SessionLayout.tabs(s, live: live)
         if new != tabs { tabs = new }
         loaded = true
@@ -58,6 +60,7 @@ final class SessionModel {
         problem = nil
         let now = order
         if let c = coming, now.contains(c) { coming = nil; pane = c }
+        else if let w = machine.takeWanted(in: ref.session), now.contains(w) { pane = w }
         else if pane == nil || !now.contains(pane!) {
             // The one next to it, as when a tab closes on the Mac.
             let at = pane.flatMap { before.firstIndex(of: $0) } ?? 0
@@ -74,6 +77,13 @@ final class SessionModel {
     func leave() { models.values.forEach { $0.stop() } }
     func restart(_ shown: Set<String>) { leave(); show(shown) }
 
+    /// Asked for from the list while this is open.
+    func goToWanted() {
+        guard loaded, let w = machine.wanted[ref.session], order.contains(w) else { return }
+        _ = machine.takeWanted(in: ref.session)
+        pane = w
+    }
+
     func step(_ by: Int) {
         let all = order
         guard let pane, let i = all.firstIndex(of: pane), all.indices.contains(i + by) else { return }
@@ -82,10 +92,7 @@ final class SessionModel {
 
     func title(of pane: String, in tab: SessionTab) -> String {
         if tab.named, tab.tree.panes.count == 1 { return tab.title }
-        let info = machine.panes[pane]
-        if let l = info?.label { return l }
-        if let t = info?.title, !t.isEmpty { return t }
-        return SessionLayout.folder(info?.cwd) ?? tab.title
+        return Program.title(machine.panes[pane]) ?? tab.title
     }
 
     func newTab() async throws { coming = try await machine.newTab(in: ref.session, like: pane); await load() }

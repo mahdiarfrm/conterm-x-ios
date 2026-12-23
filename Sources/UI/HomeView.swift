@@ -84,7 +84,7 @@ struct RootView: View {
                 ZStack {
                     Ground()
                     VStack(spacing: 24) {
-                        DotMark(size: 180, form: .connected)
+                        Emblem(symbol: "terminal")
                         VStack(spacing: 8) {
                             Text("No Session Open").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                             Text("Choose one from the list.").font(.subheadline).foregroundStyle(Color.detail)
@@ -216,13 +216,14 @@ struct HomeView: View {
         let all = fleet.items(on: only)
         guard !search.isEmpty else { return all }
         return all.filter { i in
-            [i.session.name, i.session.cwd ?? "", fleet[i.machine]?.machine.name ?? ""].contains { $0.localizedCaseInsensitiveContains(search) }
+            [fleet[i.machine]?.name(of: i.session) ?? "", i.session.name, i.session.cwd ?? "", fleet[i.machine]?.machine.name ?? ""].contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
     var body: some View {
         list
             .toolbarVisibility(.hidden, for: .navigationBar)
+            .onChange(of: fleet.machines.map(\.id)) { _, all in if let o = only, !all.contains(o) { only = nil } }
             .sheet(item: $sheet) { s in
                 switch s {
                 case .add: MachineEditor(machine: nil, fleet: fleet)
@@ -243,7 +244,7 @@ struct HomeView: View {
                 }
             } message: { i in
                 let n = i.session.panes.count
-                Text("“\(i.session.name)” and what runs in its \(n == 1 ? "shell" : "\(n) shells") will stop.")
+                Text("“\(fleet[i.machine]?.name(of: i.session) ?? i.session.name)” and what runs in its \(n == 1 ? "shell" : "\(n) shells") will stop.")
             }
             .sheet(item: $replying) { ReplyView(name: $0.name, model: $0.model, pane: $0.id) }
             .shows(problems)
@@ -266,23 +267,23 @@ struct HomeView: View {
     /// One after the other, headers and notices too: a list moves them to
     /// their new places by itself.
     private enum Line: Identifiable {
-        case title, offline, tailnet, notice(MachineModel), header(Fleet.Group), hero(Fleet.Item), row(Fleet.Item), nothing
+        case offline, tailnet, notice(MachineModel), header(Fleet.Group), row(Fleet.Item, isFirst: Bool, isLast: Bool), nothing
         var id: AnyHashable {
             switch self {
-            case .title: "title"; case .offline: "offline"; case .tailnet: "tailnet"; case .nothing: "nothing"
-            case .notice(let m): m.id; case .header(let g): g; case .hero(let i), .row(let i): i.ref
+            case .offline: "offline"; case .tailnet: "tailnet"; case .nothing: "nothing"
+            case .notice(let m): m.id; case .header(let g): g; case .row(let i, _, _): i.ref
             }
         }
     }
     private var lines: [Line] {
-        var all: [Line] = [.title]
+        var all: [Line] = []
         if tailnet.phase == .expired || tailnet.phase == .approval { all.append(.tailnet) }
         let away = fleet.machines.filter { (only == nil || $0.id == only) && $0.state != .ready }
         if tailnet.offline { all.append(.offline) } else { all += away.map(Line.notice) }
         let groups = Fleet.grouped(items)
         for (g, items) in groups {
             all.append(.header(g))
-            for (n, i) in items.enumerated() { all.append(g == .working && n == 0 && search.isEmpty ? .hero(i) : .row(i)) }
+            for (n, i) in items.enumerated() { all.append(.row(i, isFirst: n == 0, isLast: n == items.count - 1)) }
         }
         if groups.isEmpty, !search.isEmpty || (away.isEmpty && !tailnet.offline) { all.append(.nothing) }
         return all
@@ -333,8 +334,9 @@ struct HomeView: View {
         .overlay(alignment: .top) {
             if pull > 4 { DotMark(form: .connecting).scaleEffect(min(1, pull / 60)).opacity(min(1, pull / 60)).padding(.top, max(0, pull / 2 - 14)) }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { bar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HomePill(fleet: fleet, search: $search, new: new, machines: { sheet = .machines })
+            HomePill(fleet: fleet, only: only, search: $search, new: new, machines: { sheet = .machines })
         }
         // The X takes the place of the system's spinner.
         .onAppear { UIRefreshControl.appearance().tintColor = .clear }
@@ -342,12 +344,10 @@ struct HomeView: View {
 
     @ViewBuilder private func show(_ line: Line) -> some View {
         switch line {
-        case .title: title
         case .header(let g):
             Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
-        case .hero(let i): card(i) { HeroCard(said: said(i)) }
-        case .row(let i): card(i) { SessionRow(said: said(i)) }
+        case .row(let i, let isFirst, let isLast): row(i, isFirst, isLast)
         case .notice(let m): MachineNotice(model: m).padding(.top, 12)
         case .offline: Notice("You’re Offline", detail: "Sessions come back with the network.") { Image(systemName: "wifi.slash") }.padding(.top, 12)
         case .tailnet: TailnetNotice(tailnet: tailnet).padding(.top, 12)
@@ -357,7 +357,7 @@ struct HomeView: View {
 
     private var nothing: some View {
         VStack(spacing: 24) {
-            DotMark(size: 132, form: .connected)
+            Emblem(symbol: search.isEmpty ? "terminal" : "magnifyingglass")
             VStack(spacing: 8) {
                 Text(search.isEmpty ? "Nothing Running" : "No Matches").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                 Text(search.isEmpty ? "Start a session, and it stays when you leave." : "No session is called that.").font(.subheadline).foregroundStyle(Color.detail)
@@ -366,34 +366,24 @@ struct HomeView: View {
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 96)
     }
 
-    private var title: some View {
+    /// Stays while the list scrolls.
+    private var bar: some View {
         HStack(spacing: 8) {
-            Text("Sessions").font(.largeTitle.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            Menu {
-                if fleet.machines.count > 1 {
-                    Picker("Show", selection: $only) {
-                        Text("All Machines").tag(UUID?.none)
-                        ForEach(fleet.machines) { Text($0.machine.name).tag(UUID?.some($0.id)) }
-                    }
-                }
-                Button("Machines", systemImage: "desktopcomputer") { sheet = .machines }
-                Button("Settings", systemImage: "gearshape") { sheet = .settings }
-            } label: { RoundFace(symbol: "ellipsis") }
-                .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More")
+            MachineStrip(fleet: fleet, only: $only)
+            Button { sheet = .settings } label: { RoundFace(symbol: "slider.horizontal.3") }
+                .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Settings")
             if let hide {
                 Button(action: hide) { RoundFace(symbol: "sidebar.left") }
                     .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Hide Sidebar")
             }
         }
-        .padding(.top, 8)
+        .padding(.trailing, Grid.margin).padding(.vertical, 6)
     }
 
     private var first: some View {
         VStack(spacing: 32) {
-            DotMark(size: 160, form: .connecting)
             VStack(spacing: 12) {
-                Wordmark(height: 52, isLit: true)
+                Wordmark(height: 52)
                 Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.").foregroundStyle(Color.detail).multilineTextAlignment(.center)
             }
             VStack(spacing: 10) {
@@ -407,13 +397,21 @@ struct HomeView: View {
 
     private func said(_ i: Fleet.Item) -> Said { .init(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil) }
 
-    private func card(_ item: Fleet.Item, @ViewBuilder _ face: () -> some View) -> some View {
-        let waits = Fleet.Group(item.session.agent) == .waiting
-        return Button { selected = item.ref } label: { face().modifier(Card(isSelected: isAside && selected == item.ref)) }
-            .buttonStyle(Pressed())
+    private func row(_ item: Fleet.Item, _ isFirst: Bool, _ isLast: Bool) -> some View {
+        let waits = Fleet.Group(item.session.agent) == .waiting, said = said(item)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { selected = item.ref } label: { SessionRow(said: said) }.buttonStyle(Pressed())
+                .accessibilityAddTraits(selected == item.ref ? .isSelected : [])
+            if !said.others.isEmpty {
+                TerminalChips(panes: said.others) { p in
+                    // One that is open already goes there itself.
+                    fleet[item.machine]?.go(to: p, in: item.session.id)
+                    selected = item.ref
+                }
+            }
+        }
+            .modifier(CardRow(isFirst: isFirst, isLast: isLast, isSelected: isAside && selected == item.ref))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?[item.ref] = $0 }
-            .accessibilityAddTraits(selected == item.ref ? .isSelected : [])
-            .padding(.bottom, 8)
             .swipeActions(edge: .trailing) {
                 Button("End", systemImage: "xmark") { ending = item }.tint(.red)
                 Button("Rename", systemImage: "pencil") { rename(item) }.tint(.gray)
@@ -435,7 +433,7 @@ struct HomeView: View {
     private struct Reply: Identifiable { var id: String, name: String, model: MachineModel }
     private func reply(_ i: Fleet.Item) {
         guard let m = fleet[i.machine], let p = m.waiting(in: i.session) else { return }
-        replying = .init(id: p, name: i.session.name, model: m)
+        replying = .init(id: p, name: m.name(of: i.session), model: m)
     }
     private func rename(_ i: Fleet.Item) { name = i.session.label ?? ""; renaming = i }
 

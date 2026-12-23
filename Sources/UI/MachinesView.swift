@@ -42,7 +42,7 @@ struct MachineList: View {
         .overlay {
             if fleet.machines.isEmpty, tailnet.phase == .off {
                 VStack(spacing: 24) {
-                    DotMark(size: 132, form: .connected)
+                    Emblem(symbol: "desktopcomputer")
                     Text("No Machines").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                 }
             }
@@ -62,7 +62,7 @@ struct MachineList: View {
         switch m.state {
         case .ready: Image(systemName: "desktopcomputer")
         case .connecting: DotMark(size: 26, form: .connecting)
-        case .lost: DotMark(size: 26, form: .lost)
+        case .lost: Image(systemName: "exclamationmark.triangle")
         }
     }
     private func state(_ m: MachineModel) -> String {

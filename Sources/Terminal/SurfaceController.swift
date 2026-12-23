@@ -366,6 +366,14 @@ final class SurfaceController {
         return true
     }
 
+    /// The row of the cursor, in points of the view.
+    var cursor: PaneModel.Cursor? {
+        guard let handle else { return nil }
+        var x = 0.0, y = 0.0, w = 0.0, h = 0.0
+        ghostty_surface_ime_point(handle, &x, &y, &w, &h)
+        return .init(bottom: y, line: CGFloat(ghostty_surface_size(handle).cell_height_px) / view.contentScaleFactor)
+    }
+
     /// Current grid, for anyone who needs to open a pty at the right size
     /// before the first resize callback fires.
     var gridSize: (columns: Int, rows: Int) {

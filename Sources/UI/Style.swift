@@ -18,9 +18,13 @@ enum TextSize {
 }
 
 extension Fleet.Group {
-    var title: LocalizedStringKey {
-        switch self { case .waiting: "Waiting for you"; case .working: "Working"; case .done: "Done"; case .idle: "Shells" }
+    var name: String {
+        switch self {
+        case .waiting: String(localized: "Waiting for you"); case .working: String(localized: "Working")
+        case .done: String(localized: "Done"); case .idle: String(localized: "Shells")
+        }
     }
+    var title: LocalizedStringKey { .init(name) }
     var symbol: String {
         switch self { case .waiting: "exclamationmark.bubble.fill"; case .working: "ellipsis"; case .done: "checkmark.circle.fill"; case .idle: "terminal" }
     }
@@ -87,6 +91,23 @@ struct Card: ViewModifier {
         content
             .background(fill, in: shape)
             .overlay { shape.strokeBorder(dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08), lineWidth: 0.5) }
+            .contentShape(shape)
+    }
+}
+
+/// One of several rows that make up a card together.
+struct CardRow: ViewModifier {
+    let isFirst: Bool, isLast: Bool
+    var isSelected = false
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let top = isFirst ? Grid.corner : 0, bottom = isLast ? Grid.corner : 0, dark = scheme == .dark
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+        content
+            .background(dark ? Color.white.opacity(isSelected ? 0.16 : 0.08) : isSelected ? Color.black.opacity(0.07) : Color.white.opacity(0.8), in: shape)
+            .overlay(alignment: .bottom) {
+                if !isLast { Rectangle().fill(Color.text.opacity(0.1)).frame(height: 0.5).padding(.leading, Grid.pad + Grid.icon + Grid.gap) }
+            }
             .contentShape(shape)
     }
 }
@@ -168,11 +189,17 @@ struct RoundFace: View {
     var body: some View { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(.circle) }
 }
 
+/// In the middle of a screen with nothing on it.
+struct Emblem: View {
+    let symbol: String
+    var body: some View { Image(systemName: symbol).font(.system(size: 52, weight: .light)).foregroundStyle(Color.detail).accessibilityHidden(true) }
+}
+
 struct StateMark: View {
     let group: Fleet.Group
     var body: some View {
         ZStack {
-            if group == .working { DotMark(form: .sphere).transition(.scale(scale: 0.5).combined(with: .opacity)) }
+            if group == .working { Working().font(.system(size: 17, weight: .bold)).foregroundStyle(Color.text).transition(.scale(scale: 0.5).combined(with: .opacity)) }
             else {
                 Image(systemName: group.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(group == .idle ? Color.detail : group.tint)
                     .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)

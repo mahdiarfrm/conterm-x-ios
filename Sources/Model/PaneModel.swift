@@ -13,6 +13,23 @@ final class PaneModel: Identifiable {
     let view: TerminalSurfaceView
     private(set) var state = State.connecting
     private(set) var title: String?
+    /// A program that draws itself anew when the size changes.
+    private(set) var isFullScreen = false
+    /// Where the cursor's row ends, in points from the top, and how high a row
+    /// is. Kept only while `followsCursor`.
+    private(set) var cursor = Cursor(bottom: 0, line: 0)
+    struct Cursor: Equatable { var bottom, line: CGFloat }
+    @ObservationIgnored var followsCursor = false { didSet { if followsCursor { look() } } }
+    /// How far the terminal is slid up behind the top for the keyboard, and how
+    /// much of that a drag has brought back to read its first lines.
+    @ObservationIgnored var slide: CGFloat = 0 { didSet { if pulled > slide { pulled = slide } } }
+    private(set) var pulled: CGFloat = 0
+    @ObservationIgnored private var looking = false
+    @ObservationIgnored private var mode = ScreenMode() { didSet { if mode.isFullScreen != isFullScreen { isFullScreen = mode.isFullScreen } } }
+
+    /// A message being written, instead of typing into the terminal.
+    var composing = false
+    var draft = ""
 
     @ObservationIgnored private let machine: MachineModel
     @ObservationIgnored private var channel: CxChannel?
@@ -26,6 +43,12 @@ final class PaneModel: Identifiable {
         view = TerminalSurfaceView(app: app)
         view.controller?.onWrite = { [weak self] d in self?.typed(d) }
         view.controller?.onResize = { [weak self] _, _ in self?.sendSize() }
+        view.onDrag = { [weak self] by in
+            guard let self, slide > 0 else { return by }
+            let was = pulled
+            pulled = min(max(0, was + by), slide)
+            return by - (pulled - was)
+        }
         view.controller?.onTitle = { [weak self] t in self?.title = t }
     }
 
@@ -38,7 +61,11 @@ final class PaneModel: Identifiable {
 
     /// Nothing typed while it isn't connected is kept: it would arrive later,
     /// at a prompt nobody was looking at.
-    private func typed(_ d: Data) { if state == .live { channel?.send(.input, d) } }
+    private func typed(_ d: Data) {
+        // Typing goes back to the cursor, as in the history.
+        if pulled != 0 { pulled = 0 }
+        if state == .live { channel?.send(.input, d) }
+    }
     private func sendSize() { if state == .live, let size { channel?.send(.resize, size.data) } }
 
     func start() {
@@ -97,6 +124,7 @@ final class PaneModel: Identifiable {
             r.existingOnly = !machine.saved.contains(id)
             _ = try await c.ask(r)
             // The server sends the whole screen, history and all.
+            mode = ScreenMode()
             if drawn { view.controller?.write(Data("\u{1b}c\u{1b}[3J".utf8)) }
             drawn = true
             state = .live
@@ -109,7 +137,10 @@ final class PaneModel: Identifiable {
                 // whole screen that comes next.
                 try Task.checkCancellation()
                 switch kind {
-                case .output: view.controller?.write(d)
+                case .output:
+                    view.controller?.write(d)
+                    mode.read(d)
+                    look()
                 case .exit:
                     let code = d.count == 4 ? d.reversed().reduce(Int32(0)) { $0 << 8 | Int32($1) } : 0
                     state = .ended(code)
@@ -122,9 +153,39 @@ final class PaneModel: Identifiable {
         } onCancel: { c.close() }
     }
 
+    /// The terminal takes in what was written on a thread of its own, so the
+    /// cursor is asked for a moment later, once for a burst.
+    private func look() {
+        guard followsCursor, !looking else { return }
+        looking = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self else { return }
+            looking = false
+            if let c = view.controller?.cursor, c != cursor { cursor = c }
+        }
+    }
+
     // MARK: Keys
 
+    /// The text and then return, apart: together an agent takes them for
+    /// something pasted.
+    func sendDraft() {
+        guard state == .live else { return }
+        let text = draft
+        view.clearSticky()
+        draft = ""
+        composing = false
+        Task {
+            if !text.isEmpty { paste(text); try? await Task.sleep(for: .milliseconds(80)) }
+            // Lost in between, the message can still be sent again.
+            guard state == .live else { if draft.isEmpty { draft = text }; return }
+            press(.keyboardReturnOrEnter)
+        }
+    }
+
     func press(_ usage: UIKeyboardHIDUsage) {
+        if view.stickyModifiers.rawValue & GHOSTTY_MODS_SUPER.rawValue != 0, view.command(usage) { return view.clearSticky() }
         guard let key = TerminalKeyMap.press(usage, mods: view.stickyModifiers, text: nil), let controller = view.controller else { return }
         controller.send(key: key)
         var up = key

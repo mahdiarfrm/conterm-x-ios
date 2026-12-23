@@ -8,12 +8,18 @@ struct Said {
     let showsMachine: Bool
 
     private var panes: [Cx.PaneInfo] { item.session.panes.compactMap { model?.panes[$0] } }
-    var name: String { item.session.name.isEmpty ? String(localized: "Session") : item.session.name }
+    var name: String { Program.name(of: item.session, panes) }
+    /// The one that speaks for the session: who waits, then who works.
+    var first: Cx.PaneInfo? { panes.first { $0.agent == item.session.agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
+    /// Each of its terminals, when there are several.
+    var others: [Cx.PaneInfo] { panes.count > 1 ? panes : [] }
     var changed: Double? { panes.compactMap(\.changed).max() }
     private var failed: Bool { panes.contains { $0.running != true && ($0.exitCode ?? 0) != 0 } }
     /// A failed command first, then what was printed last. An older server
-    /// doesn't say, and the command stands in for it.
+    /// doesn't say, and the command stands in for it. An agent's last line is
+    /// its own status bar, which says nothing.
     var last: Text? {
+        if item.session.agent != nil, !failed { return nil }
         let speaks = panes.first { $0.agent?.phase == .attention } ?? panes.max { ($0.changed ?? 0) < ($1.changed ?? 0) }
         if !failed, let l = speaks?.line, !l.isEmpty { return Text(l) }
         guard let p = panes.first(where: { $0.running == true }) ?? panes.first, let c = p.command, !c.isEmpty else { return nil }
@@ -25,7 +31,6 @@ struct Said {
         var parts: [String] = []
         if let p = SessionLayout.folder(panes.first?.cwd ?? item.session.cwd), p.localizedCaseInsensitiveCompare(name) != .orderedSame { parts.append(p) }
         if showsMachine, let model { parts.append(model.machine.name) }
-        if item.session.panes.count > 1 { parts.append(String(localized: "\(item.session.panes.count) terminals")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     static func age(_ s: Double) -> String {
@@ -35,14 +40,12 @@ struct Said {
 
 private struct Age: View {
     let since: Double?
-    /// Follows something on its line.
-    var leads = false
     var body: some View {
         if let since {
             TimelineView(.everyMinute) { now in
                 let age = now.date.timeIntervalSince1970 - since
                 // The first minute goes without saying.
-                Text(age < 60 ? "" : (leads ? "· " : "") + Said.age(age)).contentTransition(.numericText())
+                Text(age < 60 ? "" : Said.age(age)).contentTransition(.numericText())
             }
             .font(.footnote.monospacedDigit()).foregroundStyle(Color.detail)
         }
@@ -55,46 +58,90 @@ struct SessionRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Grid.gap) {
             // As high as the title, which it belongs to.
-            StateMark(group: .init(said.item.session.agent)).frame(height: 22)
-            VStack(alignment: .leading, spacing: Grid.line) {
+            PaneMark(info: said.first).foregroundStyle(Color.text).frame(height: 20)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(said.name).font(.headline).foregroundStyle(Color.text)
+                    Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
                     Spacer(minLength: 0)
                     Age(since: said.changed)
                 }
-                if let p = said.place { Text(p).font(.subheadline).foregroundStyle(Color.detail) }
-                if let l = said.last { l.font(.footnote.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
+                if let p = said.place { Text(p).font(.footnote).foregroundStyle(Color.detail) }
+                if let l = said.last { l.font(.caption.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
             }
             .lineLimit(1)
         }
-        .padding(.horizontal, Grid.pad).padding(.vertical, 14)
+        .padding(.horizontal, Grid.pad).padding(.vertical, 10)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The agent at work, beside the sphere it turns.
-struct HeroCard: View {
-    let said: Said
+/// The terminals of a session, to go to one of them at once.
+struct TerminalChips: View {
+    let panes: [Cx.PaneInfo]
+    let open: (String) -> Void
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(panes, id: \.id) { p in
+                    Button { open(p.id) } label: {
+                        HStack(spacing: 2) {
+                            PaneMark(info: p).scaleEffect(0.8)
+                            Text(Program.title(p) ?? String(localized: "Terminal")).font(.caption.weight(.medium)).lineLimit(1).frame(maxWidth: 130).fixedSize()
+                        }
+                        .foregroundStyle(Color.text)
+                        .padding(.leading, 4).padding(.trailing, 10).frame(height: 30)
+                        .background(Color.text.opacity(0.09), in: .capsule)
+                        // Easier to hit than it looks.
+                        .padding(.vertical, 5).contentShape(.rect)
+                    }
+                    .buttonStyle(Pressed())
+                }
+            }
+            .padding(.leading, Grid.pad + Grid.icon + Grid.gap).padding(.trailing, Grid.pad)
+        }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        .padding(.top, -6).padding(.bottom, 5)
+    }
+}
+
+/// The user's computers, one touch apart, at the top of the list.
+struct MachineStrip: View {
+    let fleet: Fleet
+    @Binding var only: UUID?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        HStack(spacing: Grid.pad) {
-            VStack(alignment: .leading, spacing: Grid.line) {
-                HStack(spacing: 5) {
-                    if let tool = said.item.session.agent?.tool { Text(tool).font(.footnote.weight(.semibold)).foregroundStyle(Color.detail) }
-                    Age(since: said.changed, leads: true)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if fleet.machines.count > 1 { chip("All", isOn: only == nil) { only = nil } mark: { EmptyView() } }
+                ForEach(fleet.machines) { m in
+                    chip(LocalizedStringKey(m.machine.name), isOn: only == m.id || fleet.machines.count == 1) { only = m.id } mark: {
+                        switch m.state {
+                        case .ready: Image(systemName: "desktopcomputer")
+                        case .connecting: DotMark(size: 16, form: .connecting)
+                        case .lost: Image(systemName: "exclamationmark.triangle")
+                        }
+                    }
                 }
-                Text(said.name).font(.title2.weight(.semibold)).foregroundStyle(Color.text)
-                if let p = said.place { Text(p).font(.subheadline).foregroundStyle(Color.detail) }
-                Spacer(minLength: 8)
-                if let l = said.last { l.font(.footnote.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
             }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            DotMark(size: 96, form: .sphere).frame(maxHeight: .infinity)
+            .padding(.leading, Grid.margin).padding(.trailing, 8)
         }
-        .frame(minHeight: 104).fixedSize(horizontal: false, vertical: true)
-        .padding(Grid.pad)
-        .accessibilityElement(children: .combine)
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        .frame(height: 44)
+        .sensoryFeedback(.selection, trigger: only)
+    }
+
+    private func chip(_ name: LocalizedStringKey, isOn: Bool, _ f: @escaping () -> Void, @ViewBuilder mark: () -> some View) -> some View {
+        let mark = mark()
+        return Button { withAnimation(still ? nil : .snappy, f) } label: {
+            HStack(spacing: 6) { mark.font(.footnote); Text(name).font(.subheadline.weight(.medium)).lineLimit(1) }
+                .foregroundStyle(isOn ? Color(uiColor: .terminal) : Color.text)
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(Color.text.opacity(isOn ? 0.95 : 0.09), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(Pressed()).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -150,7 +197,7 @@ struct MachineNotice: View {
     var body: some View {
         let shut = why == TCPLink.shut.errorDescription
         Notice(model.machine.name, detail: shut ? String(localized: "Access is off") : why ?? String(localized: "Connecting")) {
-            DotMark(form: why == nil ? .connecting : .lost)
+            if why == nil { DotMark(form: .connecting) } else { Image(systemName: "exclamationmark.triangle") }
         } action: {
             if shut { Button("Turn On…") { explains = true } }
             else if why != nil { Button("Retry") { model.retry() } }

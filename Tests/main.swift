@@ -51,6 +51,7 @@ func names() {
     await until("\(way): an agent's state arrives by itself") { m.sessions.first { $0.id == id }?.agent?.phase == .attention }
     check(Fleet.grouped(m.sessions.map { .init(machine: m.id, session: $0) }).first?.0 == .waiting, "\(way): who waits is first")
 
+    check(try await m.screen(pane, last: 5).split(separator: "\n", omittingEmptySubsequences: false).count <= 5, "\(way): reads the end of a screen")
     _ = try await m.split(pane, .vertical)
     let tab = try await m.newTab(in: id, like: pane)
     await until("\(way): split and new tab") { m.sessions.first { $0.id == id }?.panes.count == 3 }
@@ -183,6 +184,8 @@ names()
 tailnetNames()
 colours()
 motion()
+terminals()
+programs()
 await welcome()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }

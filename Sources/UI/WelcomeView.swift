@@ -21,7 +21,7 @@ struct WelcomeView: View {
             let safe = g.safeAreaInsets
             let plan = WelcomePlan(.init(width: g.size.width + safe.leading + safe.trailing, height: g.size.height + safe.top + safe.bottom), safe: safe)
             ZStack(alignment: .topTrailing) {
-                WelcomeScene(page: model.page, form: form, plan: plan, leaving: leaving).ignoresSafeArea()
+                WelcomeScene(page: model.page, isLoading: isLoading, plan: plan, leaving: leaving).ignoresSafeArea()
                 VStack(spacing: 0) {
                     ScrollView {
                         words.frame(maxWidth: .infinity).padding(.bottom, Grid.pad)
@@ -55,13 +55,12 @@ struct WelcomeView: View {
         .accessibilityAction(.escape) { model.skip() }
     }
 
-    /// Waves while something is awaited, calm once it is there.
-    private var form: DotMark.Form {
+    /// Something is awaited, on the page of the sign-in or from a computer.
+    private var isLoading: Bool {
         switch model.page {
-        case .hello: .connecting
-        case .connect: tailnet.offline ? .lost : tailnet.phase == .running || !busy ? .connected : .connecting
-        case .machines: model.open.isEmpty && !model.fleet.found.contains(where: \.open) ? .connecting : .connected
-        case .ready: .connected
+        case .hello, .ready: false
+        case .connect: !tailnet.offline && busy
+        case .machines: model.open.isEmpty && !model.fleet.found.contains(where: \.open)
         }
     }
     private func move(_ f: () -> Void) { turned += 1; withAnimation(spring, f) }
@@ -149,7 +148,7 @@ struct WelcomeView: View {
     /// Without a title it is the name's page.
     private func page(_ title: LocalizedStringKey?, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
-            Group { if let title { Text(title).font(.title.bold()) } else { Wordmark(height: 52, isLit: true).accessibilityElement().accessibilityLabel("Conterm X") } }
+            Group { if let title { Text(title).font(.title.bold()) } else { Wordmark(height: 52).accessibilityElement().accessibilityLabel("Conterm X") } }
                 .accessibilityAddTraits(.isHeader).accessibilityFocused($titled)
                 .modifier(Entrance(order: title == nil ? 6 : 0, shown: shown))
             Text(text).foregroundStyle(.primary.opacity(0.78)).modifier(Entrance(order: title == nil ? 8 : 1, shown: shown))

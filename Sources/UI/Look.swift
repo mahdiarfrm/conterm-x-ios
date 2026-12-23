@@ -138,6 +138,7 @@ struct ListActions {
 struct SessionActions {
     let tab, right, down, close: () -> Void
     let step: (Int) -> Void
+    let compose, overview: () -> Void
 }
 extension FocusedValues {
     @Entry var list: ListActions?
@@ -161,6 +162,8 @@ struct AppCommands: Commands {
             Divider()
             Button("Next Terminal") { session?.step(1) }.keyboardShortcut("]").disabled(session == nil)
             Button("Previous Terminal") { session?.step(-1) }.keyboardShortcut("[").disabled(session == nil)
+            Button("All Terminals") { session?.overview() }.keyboardShortcut("\\", modifiers: [.command, .shift]).disabled(session == nil)
+            Button("Write a Message") { session?.compose() }.keyboardShortcut("e").disabled(session == nil)
             Divider()
             Button("Close Terminal") { session?.close() }.keyboardShortcut("w").disabled(session == nil)
             Button("Machines") { list?.machines() }.keyboardShortcut("m", modifiers: [.command, .shift]).disabled(list == nil)

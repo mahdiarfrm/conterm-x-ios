@@ -21,6 +21,7 @@ struct SessionView: View {
     @State private var pickingFiles = false
     @State private var uploading: Double?
     @State private var closing: String?
+    @State private var overview = false
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
@@ -50,11 +51,20 @@ struct SessionView: View {
             }
             .task(id: machine.revision) { await model.load() }
             .onChange(of: shown, initial: true) { _, s in attach(s) }
+            .onChange(of: machine.wanted[ref.session]) { model.goToWanted() }
             .onChange(of: fleet.reconnects) { model.restart(shown) }
             .onChange(of: phase) { _, p in if p == .background { model.leave() } }
             .onDisappear { model.leave() }
             .task { try? await Task.sleep(for: .seconds(3)); waited = true }
             #if DEBUG
+            .task {
+                for await step in Staging.steps() {
+                    if step == "overview" { showAll(!overview) }
+                    if step == "compose", let p = model.pane { model.model(p).composing.toggle(); model.model(p).draft = "Use the date picker from the design system, and add a test for it" }
+                    if step == "older", let p = model.pane { model.model(p).view.scroll(by: 5000); model.model(p).view.scroll(by: 5000) }
+                    if step == "next" { model.step(1) }
+                }
+            }
             .task { if ProcessInfo.processInfo.environment["CX_STAGE_PANEL"] != nil { try? await Task.sleep(for: .seconds(2)); withAnimation(.spring) { isOpen = true } } }
             .task { for await step in Staging.steps() where step == "panel" { withAnimation(.spring(duration: 0.45, bounce: 0.2)) { isOpen.toggle() } } }
             #endif
@@ -73,7 +83,9 @@ struct SessionView: View {
                 right: { problems.run { try await model.split(.horizontal) } },
                 down: { problems.run { try await model.split(.vertical) } },
                 close: { closing = model.pane },
-                step: { by in withAnimation(still ? nil : .snappy) { model.step(by) } }))
+                step: { by in withAnimation(still ? nil : .snappy) { model.step(by) } },
+                compose: { if let p = model.pane { model.model(p).composing.toggle() } },
+                overview: { showAll(!overview) }))
             .sensoryFeedback(.error, trigger: lost) { _, now in now }
     }
     private var lost: Bool { if let p = model.pane, case .lost = model.model(p).state { true } else { false } }
@@ -89,12 +101,27 @@ struct SessionView: View {
                             back: back, actions: actions, isOpen: $isOpen)
                     .padding(.top, 2)
             }
+            .accessibilityHidden(overview)
+            .overlay {
+                if overview {
+                    Overview(fleet: fleet, session: model, pick: pick) { showAll(false) }
+                        .transition(still ? .opacity : .scale(scale: 1.06).combined(with: .opacity))
+                }
+            }
+    }
+    private func showAll(_ on: Bool) {
+        if on { model.pane.map(model.model)?.view.dismissKeyboard() }
+        withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.38, bounce: 0.1)) { overview = on; if on { isOpen = false } }
+    }
+    private func pick(_ r: SessionRef, _ pane: String) {
+        showAll(false)
+        if r == ref { model.pane = pane } else { fleet[r.machine]?.go(to: pane, in: r.session); selected = r }
     }
     private func shut() { withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.18)) { isOpen = false } }
 
     @ViewBuilder private var terminal: some View {
         if let pane = model.pane, let tab = model.tab {
-            Group {
+            Raised(pane: model.model(pane), tree: width == .regular ? tab.tree : .pane(pane)) {
                 if width == .regular {
                     PaneTreeView(tree: tab.tree, model: model)
                 } else {
@@ -103,21 +130,21 @@ struct SessionView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                KeyRow(pane: model.model(pane)).id(pane)
+                KeyRow(pane: model.model(pane), session: model) { showAll(true) }
             }
             .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
-            Stand(form: .lost, title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
+            Stand(symbol: "exclamationmark.triangle", title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
         } else if model.loaded, model.hadTerminals || waited {
-            Stand(form: .connected, title: "No Terminals", detail: String(localized: "All of its shells have ended.")) { Button("New Terminal") { problems.run { try await model.newTab() } } }
+            Stand(symbol: "terminal", title: "No Terminals", detail: String(localized: "All of its shells have ended.")) { Button("New Terminal") { problems.run { try await model.newTab() } } }
         } else {
             // An empty session that stays empty says so in the end.
-            Stand(form: .connecting, title: nil, detail: String(localized: "Connecting to \(machine.machine.name)")) { EmptyView() }
+            Stand(symbol: nil, title: nil, detail: String(localized: "Connecting to \(machine.machine.name)")) { EmptyView() }
         }
     }
 
     private var actions: SessionPill.Actions {
-        .init(tab: { problems.run { try await model.newTab() } },
+        .init(overview: { showAll(true) }, message: { if let p = model.pane { model.model(p).composing = true } }, tab: { problems.run { try await model.newTab() } },
               right: { problems.run { try await model.split(.horizontal) } },
               down: { problems.run { try await model.split(.vertical) } },
               photos: { pickingPhotos = true }, files: { pickingFiles = true },
@@ -130,9 +157,25 @@ struct SessionView: View {
             m.view.onSwipe = { by in
                 if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(still ? nil : .snappy) { model.step(by) } }
             }
+            m.view.onCommand = command
             m.view.onFocus = { if model.pane != id { model.pane = id } }
         }
         model.show(s)
+    }
+
+    /// ⌘ and a letter from the key row, as in the Mac app.
+    private func command(_ c: Character) -> Bool {
+        switch c {
+        case "t": actions.tab()
+        case "d": actions.right()
+        case "D": actions.down()
+        case "w": actions.close()
+        case "e": if let p = model.pane { model.model(p).composing = true }
+        case "]": withAnimation(still ? nil : .snappy) { model.step(1) }
+        case "[": withAnimation(still ? nil : .snappy) { model.step(-1) }
+        default: return false
+        }
+        return true
     }
 
     // MARK: Files
@@ -164,7 +207,12 @@ struct SessionView: View {
         withAnimation { uploading = 0 }
         defer { withAnimation { uploading = nil } }
         let paths = try await machine.upload(files.map { (name: $0.0, url: $0.1) }) { uploading = $0 }
-        for p in paths { model.model(pane).paste(MachineModel.quoted(p) + " ") }
+        let m = model.model(pane)
+        for p in paths.map({ MachineModel.quoted($0) + " " }) {
+            if !m.composing { m.paste(p); continue }
+            if let l = m.draft.last, !l.isWhitespace { m.draft += " " }
+            m.draft += p
+        }
     }
 }
 
@@ -208,20 +256,24 @@ struct PaneTreeView: View {
 
 /// In place of a terminal, where the X of one that opens is.
 private struct Stand<Action: View>: View {
-    let form: DotMark.Form
+    /// Nil while it is on its way.
+    let symbol: String?
     let title: LocalizedStringKey?
     let detail: String
     @ViewBuilder let action: Action
     var body: some View {
         GeometryReader { g in
             let y = g.size.height * 0.42
-            DotMark(size: 132, form: form).position(x: g.size.width / 2, y: y)
+            Group {
+                if let symbol { Emblem(symbol: symbol) } else { DotMark(size: 132, form: .connecting) }
+            }
+            .position(x: g.size.width / 2, y: y)
             VStack(spacing: 8) {
                 if let title { Text(title).font(.title3.weight(.semibold)).foregroundStyle(Color.text) }
                 Text(detail).font(.subheadline).foregroundStyle(Color.detail)
                 action.buttonStyle(Inked(wide: false)).padding(.top, 12)
             }
-            .multilineTextAlignment(.center).frame(maxWidth: 320).frame(height: 150, alignment: .top).position(x: g.size.width / 2, y: y + 152)
+            .multilineTextAlignment(.center).frame(maxWidth: 320).frame(height: 150, alignment: .top).position(x: g.size.width / 2, y: y + (symbol == nil ? 152 : 124))
         }
         .ignoresSafeArea()
     }

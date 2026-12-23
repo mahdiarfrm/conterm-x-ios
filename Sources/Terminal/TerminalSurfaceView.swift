@@ -101,8 +101,13 @@ final class TerminalSurfaceView: UIView {
     /// The key row shows which modifiers are waiting for a key.
     var onSticky: ((ghostty_input_mods_e) -> Void)?
     func clearSticky() { stickyModifiers = GHOSTTY_MODS_NONE }
+    /// Takes its part of a drag, in points, before the history scrolls, and
+    /// returns the rest.
+    var onDrag: ((CGFloat) -> CGFloat)?
     /// Swiped sideways: 1 for the next pane, -1 for the one before.
     var onSwipe: ((Int) -> Void)?
+    /// ⌘ and a character, latched in the key row. False when it means nothing.
+    var onCommand: ((Character) -> Bool)?
     /// The pane was tapped, or a keyboard's key went to it.
     var onFocus: (() -> Void)?
 
@@ -277,6 +282,7 @@ final class TerminalSurfaceView: UIView {
     @objc private func swipedRight() { MainActor.assumeIsolated { onSwipe?(-1) } }
 
     @objc private func handleTap() {
+        if caught { return }
         MainActor.assumeIsolated { onFocus?() }
         // A tap on a highlighted terminal means "done with that", the way it
         // does in every other iOS text view. Only then does it mean "type".
@@ -357,8 +363,21 @@ final class TerminalSurfaceView: UIView {
     /// every frame would scroll quadratically.
     private var lastPanY: CGFloat = 0
 
-    /// Leftover momentum after the finger lifts, decayed on the display link.
+    /// Leftover momentum after the finger lifts, in points a second, decayed on
+    /// the display link.
     private var flickVelocity: CGFloat = 0
+
+    private static let slowest: CGFloat = 60
+    /// The touch that is down stopped a flick, and is no tap.
+    private var caught = false
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        caught = displayLink != nil
+        if caught { flickVelocity = 0; stopDisplayLink() }
+        super.touchesBegan(touches, with: event)
+    }
+
+    func scroll(by points: CGFloat) { controller?.scroll(byPoints: onDrag?(points) ?? points) }
 
     @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
         MainActor.assumeIsolated {
@@ -367,20 +386,20 @@ final class TerminalSurfaceView: UIView {
                 lastPanY = 0
                 flickVelocity = 0
             case .changed:
-                let y = pan.translation(in: self).y
+                // In the window: the view itself may move with the finger.
+                let y = pan.translation(in: window).y
                 let delta = y - lastPanY
                 lastPanY = y
                 // Content follows the finger: dragging down reveals older
                 // output, which is the direction every touch UI has taught.
-                controller?.scroll(byPoints: delta)
+                scroll(by: delta)
             case .ended, .cancelled, .failed:
                 // A terminal without flick-scroll feels dead next to every
                 // other list on the phone, so the throw carries on and decays
                 // on a display link that only exists while it is decaying.
-                let perSecond = pan.velocity(in: self).y
-                flickVelocity = perSecond / 120
+                flickVelocity = pan.velocity(in: window).y
                 lastPanY = 0
-                if abs(flickVelocity) > 0.5 { startFlickLink() }
+                if abs(flickVelocity) > Self.slowest { startFlickLink() }
             default:
                 break
             }
@@ -391,15 +410,17 @@ final class TerminalSurfaceView: UIView {
     /// the link the moment there is nothing left to do — an idle terminal
     /// must not hold a 120Hz main-thread timer open.
     private func stepFlick() {
-        guard abs(flickVelocity) > 0.5 else {
+        guard abs(flickVelocity) > Self.slowest, let link = displayLink else {
             flickVelocity = 0
             stopDisplayLink()
             return
         }
-        controller?.scroll(byPoints: flickVelocity)
+        // By the time that passed: a screen may run at 60 Hz or at 120.
+        let time = min(link.targetTimestamp - link.timestamp, 0.05)
+        scroll(by: flickVelocity * time)
         // Tuned against the decay rate iOS lists use: fast enough to settle,
         // slow enough that a flick actually travels.
-        flickVelocity *= 0.955
+        flickVelocity *= pow(0.955, time * 120)
     }
 
     /// Raise the software keyboard and give the surface focus.
@@ -443,6 +464,19 @@ extension TerminalSurfaceView: UIKeyInput {
             // encoder, which replaces Ctrl-C, Ctrl-Z, ESC and friends with
             // spaces — so a latched Ctrl-C would type a space.
             let latched = stickyModifiers.rawValue
+            if latched & GHOSTTY_MODS_SUPER.rawValue != 0, let c = text.first {
+                let shift = latched & GHOSTTY_MODS_SHIFT.rawValue != 0
+                stickyModifiers = GHOSTTY_MODS_NONE
+                command(shift ? Character(c.uppercased()) : c)
+                return
+            }
+            // Shift alone is another character, not a chord; with return and
+            // the like it is one.
+            if latched == GHOSTTY_MODS_SHIFT.rawValue, text.first?.isLetter == true {
+                stickyModifiers = GHOSTTY_MODS_NONE
+                controller.type(text.uppercased())
+                return
+            }
             if latched != GHOSTTY_MODS_NONE.rawValue,
                let scalar = text.unicodeScalars.first,
                let usage = TerminalKeyMap.usage(for: scalar),
@@ -462,13 +496,47 @@ extension TerminalSurfaceView: UIKeyInput {
         }
     }
 
+    /// What ⌘ and a character do on a Mac.
+    private func command(_ c: Character) {
+        switch c {
+        case "c": copySelection()
+        case "v": pasteFromPasteboard()
+        case "a": controller?.selectAll()
+        case "k": control(.keyboardL, "l")
+        default: _ = onCommand?(c)
+        }
+    }
+    /// ⌘ with an arrow: the ends of the line, and of the history.
+    func command(_ usage: UIKeyboardHIDUsage) -> Bool {
+        switch usage {
+        case .keyboardLeftArrow: control(.keyboardA, "a")
+        case .keyboardRightArrow: control(.keyboardE, "e")
+        case .keyboardUpArrow: controller?.performBindingAction("scroll_to_top")
+        case .keyboardDownArrow: controller?.performBindingAction("scroll_to_bottom")
+        default: return false
+        }
+        return true
+    }
+    private func control(_ usage: UIKeyboardHIDUsage, _ letter: String) {
+        guard let controller, var key = TerminalKeyMap.press(usage, mods: GHOSTTY_MODS_CTRL, text: letter) else { return }
+        controller.send(key: key)
+        key.action = GHOSTTY_ACTION_RELEASE
+        controller.send(key: key)
+    }
+
     func deleteBackward() {
         // Not `send("\u{7f}")`: DEL is one of the bytes ghostty's paste
         // encoder replaces with a space, so the software keyboard's delete
         // key would type a space instead of erasing one.
         MainActor.assumeIsolated {
+            if stickyModifiers.rawValue & GHOSTTY_MODS_SUPER.rawValue != 0 {
+                clearSticky()
+                control(.keyboardU, "u")
+                return
+            }
             guard let controller,
-                  let key = TerminalKeyMap.press(.keyboardDeleteOrBackspace) else { return }
+                  let key = TerminalKeyMap.press(.keyboardDeleteOrBackspace, mods: stickyModifiers) else { return }
+            clearSticky()
             controller.send(key: key)
             var release = key
             release.action = GHOSTTY_ACTION_RELEASE

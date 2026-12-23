@@ -16,6 +16,11 @@ final class MachineModel: Identifiable {
     private(set) var revision = 0
     nonisolated let id: UUID
 
+    func name(of s: Cx.SessionInfo) -> String { Program.name(of: s, s.panes.compactMap { panes[$0] }) }
+    /// The terminal to show when a session is opened next.
+    private(set) var wanted: [String: String] = [:]
+    func go(to pane: String, in session: String) { wanted[session] = pane }
+    func takeWanted(in session: String) -> String? { wanted.removeValue(forKey: session) }
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var again = false
@@ -77,6 +82,7 @@ final class MachineModel: Identifiable {
     private func printed(_ e: Cx.Event) {
         guard let id = e.pane, panes[id] != nil else { return }
         panes[id]?.line = e.line; panes[id]?.changed = e.changed
+        if let t = e.title, t != panes[id]?.title { panes[id]?.title = t }
     }
 
     /// Events come in bursts; one question answers them.
@@ -152,12 +158,14 @@ final class MachineModel: Identifiable {
         r.label = name.isEmpty ? nil : name
         try await ask(r)
     }
-    /// The end of what is on a terminal. The server sends its whole history,
-    /// so this is for one terminal somebody asked to see, not for a list.
+    /// The end of what is on a terminal. An older server sends its whole
+    /// history with it.
     func screen(_ pane: String, last: Int) async throws -> String {
         let c = try await machine.open()
         defer { c.close() }
-        return Self.end(of: try await c.ask(.init(op: .read, id: pane)).text ?? "", last)
+        var r = Cx.Request(op: .read, id: pane)
+        r.lines = last
+        return Self.end(of: try await c.ask(r).text ?? "", last)
     }
     nonisolated static func end(of text: String, _ last: Int) -> String {
         let lines = text.suffix(last * 400).split(separator: "\n", omittingEmptySubsequences: false).map { $0.replacing(/\s+$/, with: "") }

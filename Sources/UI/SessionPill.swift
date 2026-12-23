@@ -15,7 +15,7 @@ struct SessionPill: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     struct Actions {
-        let tab, right, down, photos, files, close, rename: () -> Void
+        let overview, message, tab, right, down, photos, files, close, rename: () -> Void
     }
 
     var body: some View {
@@ -81,22 +81,11 @@ struct SessionPill: View {
         .accessibilityHint(isOpen ? "Closes the terminals and actions" : "Shows the terminals and actions")
     }
 
-    /// One mark for the connection and the work, so that each turns into the
-    /// next.
-    private var form: DotMark.Form? {
-        switch pane?.state {
-        case .connecting where pane?.drawn == true: .connecting
-        case .lost where pane?.drawn == true: .lost
-        case .ended: nil
-        default: group == .working ? .sphere : nil
-        }
-    }
+    private var isLoading: Bool { switch pane?.state { case .connecting where pane?.drawn == true, .lost where pane?.drawn == true: true; default: false } }
     @ViewBuilder private var state: some View {
-        if let form { DotMark(size: 24, form: form).transition(.scale(scale: 0.4).combined(with: .opacity)) }
+        if isLoading { DotMark(size: 24, form: .connecting).transition(.opacity) }
         else if case .ended = pane?.state { Image(systemName: "stop.circle").foregroundStyle(Color.detail) }
-        else if group == .waiting || group == .done {
-            Image(systemName: group.symbol).foregroundStyle(group.tint).contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)
-        }
+        else if group != .idle { StateMark(group: group).transition(.opacity) }
     }
 
     private var note: String? {
@@ -116,8 +105,13 @@ struct SessionPill: View {
     private var panel: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(model.tabs) { tab in
+                        if isSplit, tab.id != model.tabs.first?.id { Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                        if tab.tree.panes.count > 1, model.tabs.count > 1 {
+                            Text("\(tab.title), \(tab.tree.panes.count) splits").font(.caption.weight(.semibold)).foregroundStyle(Color.detail).lineLimit(1)
+                                .padding(.horizontal, 12).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                        }
                         ForEach(tab.tree.panes, id: \.self) { p in
                             Button { toggle(); model.pane = p } label: { row(p, in: tab) }.buttonStyle(Pressed())
                                 .accessibilityAddTraits(p == model.pane ? .isSelected : [])
@@ -128,7 +122,9 @@ struct SessionPill: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
-            Divider().padding(.horizontal, 20).padding(.vertical, 10)
+            wide("All Terminals", "square.grid.2x2", actions.overview)
+            wide("Write a Message", "square.and.pencil", actions.message).disabled(model.pane == nil)
+            Divider().padding(.horizontal, 20).padding(.bottom, 10)
             LazyVGrid(columns: Array(repeating: .init(.flexible(), spacing: 0), count: 3), spacing: 4) {
                 action("New Tab", "plus", actions.tab)
                 action("Split Right", "rectangle.split.2x1", actions.right)
@@ -144,10 +140,12 @@ struct SessionPill: View {
         }
     }
 
+    /// Tabs are told apart only where one of them holds several terminals.
+    private var isSplit: Bool { model.tabs.contains { $0.tree.panes.count > 1 } }
     private func row(_ p: String, in tab: SessionTab) -> some View {
-        let g = Fleet.Group(machine.panes[p]?.agent), here = p == model.pane
+        let here = p == model.pane
         return HStack(spacing: 10) {
-            mark(g, split: tab.tree.panes.count > 1).frame(width: 28)
+            PaneMark(info: machine.panes[p])
             Text(model.title(of: p, in: tab)).lineLimit(1)
             Spacer(minLength: 0)
             if here { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
@@ -156,8 +154,16 @@ struct SessionPill: View {
         .background { if here { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.primary.opacity(0.1)) } }
     }
 
-    @ViewBuilder private func mark(_ g: Fleet.Group, split: Bool) -> some View {
-        if g == .idle { Image(systemName: split ? "rectangle.split.2x1" : "terminal").foregroundStyle(Color.detail) } else { StateMark(group: g) }
+    private func wide(_ title: LocalizedStringKey, _ symbol: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: run(f)) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: Grid.icon)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(Pressed())
     }
 
     private func action(_ title: LocalizedStringKey, _ symbol: String, _ f: @escaping () -> Void) -> some View {

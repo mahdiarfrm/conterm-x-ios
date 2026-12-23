@@ -30,32 +30,30 @@ struct WelcomePlan {
 }
 
 /// The one space all pages of the welcome are in: soft light that finds a new
-/// order on every page, and the X that stays.
+/// order on every page, and the X, which is in dots while something loads.
 struct WelcomeScene: View {
     let page: Welcome.Page
-    let form: DotMark.Form
+    let isLoading: Bool
     let plan: WelcomePlan
     /// The light runs off the screen, and the app is behind it.
     let leaving: Bool
     @State private var here = false
-    @State private var isLetter = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack {
             Aurora(page: page, spread: leaving ? 2.4 : here ? 1 : 0.35, strength: here && !leaving ? 1 : 0)
-            // It comes as the sphere and turns into the letter.
-            DotFieldView(form: isLetter || still ? form : .sphere, side: plan.side, middle: plan.mark)
+            ZStack {
+                if isLoading { DotFieldView(form: .connecting, side: plan.side, middle: plan.mark).transition(.opacity) }
+                else { LetterX(height: plan.side * 0.86).position(plan.mark).transition(.opacity) }
+            }
+            .animation(.smooth(duration: 0.35), value: isLoading)
                 .scaleEffect(leaving && !still ? 1.5 : here || still ? 1 : 0.7, anchor: .center)
                 .opacity(here && !leaving ? 1 : 0)
                 .animation(still ? .easeInOut(duration: 0.3) : .spring(duration: 0.8, bounce: 0.2), value: here)
         }
         .background(Color(uiColor: .terminal).opacity(leaving ? 0 : 1))
-        .task {
-            here = true
-            try? await Task.sleep(for: .seconds(0.7))
-            isLetter = true
-        }
+        .onAppear { here = true }
         .accessibilityHidden(true)
     }
 }

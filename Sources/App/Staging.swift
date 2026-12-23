@@ -133,10 +133,35 @@ enum Staging {
             c.onTermination = { _ in t.cancel() }
         }
     }
+    /// Steps for the whole window: "shot" writes a picture of it into the
+    /// folder CX_STAGE_SHOTS; "keyboard" and "hide" take the space of a
+    /// phone's keyboard and give it back, which a Mac has none of.
+    private static func film() async {
+        var n = 0
+        for await step in steps() {
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first }).first, let root = window.rootViewController else { continue }
+            let up = step == "keyboard"
+            switch step {
+            case "shot":
+                guard let to = ProcessInfo.processInfo.environment["CX_STAGE_SHOTS"] else { continue }
+                n += 1
+                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+                try? image.pngData()?.write(to: URL(fileURLWithPath: to + "/\(n).png"))
+            case "keyboard", "hide":
+                let info: [AnyHashable: Any] = [UIResponder.keyboardFrameEndUserInfoKey: CGRect(x: 0, y: window.bounds.height - 336, width: window.bounds.width, height: 336)]
+                NotificationCenter.default.post(name: up ? UIResponder.keyboardWillShowNotification : UIResponder.keyboardWillHideNotification, object: nil, userInfo: info)
+                root.additionalSafeAreaInsets.bottom = up ? 336 : 0
+                try? await Task.sleep(for: .milliseconds(250))
+                NotificationCenter.default.post(name: up ? UIResponder.keyboardDidShowNotification : UIResponder.keyboardDidHideNotification, object: nil, userInfo: info)
+            default: break
+            }
+        }
+    }
     private static let started = Date.now
     static func apply(_ fleet: Fleet, open: (SessionRef) -> Void) async {
         let env = ProcessInfo.processInfo.environment
         strips()
+        Task { await film() }
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             let phone = env["CX_STAGE_PHONE"] == "1"
             let size = phone ? env["CX_STAGE_WIDE"] != nil ? CGSize(width: 874, height: 402) : CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)
@@ -163,7 +188,7 @@ enum Staging {
         }
         guard let want = env["CX_STAGE_SESSION"] else { return }
         for _ in 0..<200 {
-            if let i = fleet.items().first(where: { $0.session.name == want }) { return open(i.ref) }
+            if let i = fleet.items().first(where: { fleet[$0.machine]?.name(of: $0.session) == want }) { return open(i.ref) }
             try? await Task.sleep(for: .milliseconds(50))
         }
     }

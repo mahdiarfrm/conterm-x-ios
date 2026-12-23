@@ -4,6 +4,8 @@ import SwiftUI
 /// run together into the field.
 struct HomePill: View {
     let fleet: Fleet
+    /// The machine that is shown alone; a new session is made there.
+    let only: UUID?
     @Binding var search: String
     let new: (MachineModel) -> Void
     let machines: () -> Void
@@ -13,7 +15,7 @@ struct HomePill: View {
     @Environment(RowFrames.self) private var rows: RowFrames?
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var ready: [MachineModel] { fleet.machines.filter { $0.state == .ready } }
+    private var ready: [MachineModel] { fleet.machines.filter { $0.state == .ready && (only == nil || $0.id == only) } }
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {

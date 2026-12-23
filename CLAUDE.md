@@ -17,7 +17,8 @@
 
 ## Design
 - Native controls and Liquid Glass; continuous corners, concentric with their container.
-- Monochrome; colour is for status. Violet is reserved for the X in the logo.
+- Monochrome, the logo and agents' marks included; colour is for status.
+- The dot X is for loading only.
 - As a title, the name is always the text logo artwork, not typeset text.
 - Every animation can be interrupted, stops when hidden and respects Reduce Motion.
 

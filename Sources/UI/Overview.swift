@@ -1,0 +1,137 @@
+import SwiftUI
+
+/// Every terminal as a small picture of its screen: this session's by tab,
+/// then the other sessions, those that wait first.
+struct Overview: View {
+    let fleet: Fleet
+    let session: SessionModel
+    let pick: (SessionRef, String) -> Void
+    let close: () -> Void
+
+    struct Part: Identifiable {
+        var id: String
+        /// Over the first part of its kind.
+        var heading: String?
+        var title: String?
+        var note: String?
+        var ref: SessionRef
+        var cells: [Cell]
+    }
+    struct Cell: Identifiable { var id: String, title: String }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Self.parts(session, fleet)) { p in
+                    if let h = p.heading { Text(h).font(.title3.weight(.semibold)).foregroundStyle(Color.text).lineLimit(1).padding(.top, 20).accessibilityAddTraits(.isHeader) }
+                    if let t = p.title {
+                        HStack(spacing: 6) {
+                            Text(t).foregroundStyle(Color.text)
+                            if let n = p.note { Text(n).foregroundStyle(Color.detail) }
+                        }
+                        .font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 12).accessibilityAddTraits(.isHeader)
+                    }
+                    if let m = fleet[p.ref.machine] {
+                        LazyVGrid(columns: [.init(.adaptive(minimum: 150, maximum: 260), spacing: 12, alignment: .top)], spacing: 16) {
+                            ForEach(p.cells) { c in
+                                let here = p.ref == session.ref && c.id == session.pane
+                                Button { pick(p.ref, c.id) } label: { PaneCard(machine: m, cell: c, isHere: here) }
+                                    .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : [])
+                            }
+                        }
+                        .padding(.top, 10)
+                    }
+                }
+            }
+            .padding(.horizontal, Grid.margin).padding(.bottom, 32)
+        }
+        .scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text("Terminals").font(.title2.bold()).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: close) { RoundFace(symbol: "xmark") }.buttonStyle(Pressed(depth: 0.9))
+                    .glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, Grid.margin).padding(.vertical, 2)
+        }
+        .background { Ground() }
+        .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+    }
+
+    static func parts(_ s: SessionModel, _ fleet: Fleet) -> [Part] {
+        // One heading for the session; a tab gets its own where there are
+        // several terminals in it.
+        var all: [Part] = [], single: Part?
+        func flush() { if let p = single { all.append(p); single = nil } }
+        for t in s.tabs {
+            let cells = t.tree.panes.map { Cell(id: $0, title: s.title(of: $0, in: t)) }
+            if cells.count == 1 {
+                if single == nil { single = .init(id: "tab " + t.id, ref: s.ref, cells: []) }
+                single?.cells += cells
+            } else {
+                flush()
+                all.append(.init(id: "tab " + t.id, title: t.title, note: String(localized: "\(cells.count) splits"), ref: s.ref, cells: cells))
+            }
+        }
+        flush()
+        if !all.isEmpty { all[0].heading = s.name.isEmpty ? String(localized: "This Session") : s.name }
+        for (g, items) in Fleet.grouped(fleet.items().filter { $0.ref != s.ref }) {
+            var first = true
+            for i in items {
+                guard let m = fleet[i.machine] else { continue }
+                let cells = i.session.panes.filter { m.panes[$0] != nil }.map { Cell(id: $0, title: Program.title(m.panes[$0]) ?? m.name(of: i.session)) }
+                guard !cells.isEmpty else { continue }
+                all.append(.init(id: "\(i.ref)", heading: first ? g.name : nil, title: m.name(of: i.session),
+                                 note: fleet.machines.count > 1 ? m.machine.name : nil, ref: i.ref, cells: cells))
+                first = false
+            }
+        }
+        return all
+    }
+}
+
+private struct PaneCard: View {
+    let machine: MachineModel
+    let cell: Overview.Cell
+    let isHere: Bool
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Grid.corner, style: .continuous)
+        VStack(spacing: 6) {
+            Glance(machine: machine, pane: cell.id)
+                .frame(height: 176).frame(maxWidth: .infinity)
+                .background(Color(uiColor: .terminal), in: shape).clipShape(shape)
+                .overlay { shape.strokeBorder(Color.text.opacity(isHere ? 0.9 : 0.14), lineWidth: isHere ? 2 : 0.5) }
+            HStack(spacing: 4) {
+                PaneMark(info: machine.panes[cell.id])
+                Text(cell.title).font(.footnote.weight(isHere ? .semibold : .regular)).lineLimit(1)
+            }
+            .foregroundStyle(isHere ? Color.text : Color.detail)
+        }
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The end of a terminal's screen, small, read again when it prints.
+private struct Glance: View {
+    let machine: MachineModel
+    let pane: String
+    @State private var text: String?
+    var body: some View {
+        GeometryReader { g in
+            // As wide as the terminal is; a very wide one is cut rather than
+            // made too small to tell anything.
+            let columns = Double(min(max(machine.panes[pane]?.size.cols ?? 54, 40), 90)), size = (g.size.width - 20) / columns / 0.602
+            let rows = max(1, Int((g.size.height - 20) / (size * 1.2)))
+            Text(text ?? "").font(.system(size: size, design: .monospaced)).foregroundStyle(Color.text.opacity(0.85))
+                .lineLimit(rows).fixedSize()
+                .padding(10).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
+                .task(id: machine.panes[pane]?.changed) {
+                    if text != nil { do { try await Task.sleep(for: .seconds(1)) } catch { return } }
+                    if let t = try? await machine.screen(pane, last: rows) { text = t }
+                }
+        }
+        .accessibilityHidden(true)
+    }
+}
