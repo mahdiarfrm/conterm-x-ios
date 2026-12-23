@@ -11,6 +11,8 @@ extension LiveState.Phase {
 
 private let second = Color(white: 0.68)
 
+/// The extension has the marks in a catalog of its own, at this size: iOS
+/// shows an image that is larger than its place as a blank square.
 struct LiveMark: View {
     let icon: String
     let size: CGFloat
