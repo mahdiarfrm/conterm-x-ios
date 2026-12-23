@@ -57,19 +57,22 @@ struct DotFieldView: View {
 }
 
 extension Swarm {
+    /// The ball in a few sizes: scaled down a lot, one large picture turns grainy.
+    private static let sides = [8, 12, 18, 28, 44, 72]
+    private static let onDark = balls(0.95), onLight = balls(0.2)
+    private static func balls(_ ink: Double) -> [Image] {
+        sides.compactMap { side in DotBall.image(.init(repeating: ink), side: side).map { Image(decorative: $0, scale: 1) } }
+    }
+
     func draw(_ c: inout GraphicsContext, at o: CGPoint, dark: Bool, landing: [CGPoint] = []) {
-        // Alike dots share a fill; one of its own for each would be slow.
-        var silver = [Path](repeating: Path(), count: 17)
+        let balls = (dark ? Self.onDark : Self.onLight).map { c.resolve($0) }, scale = c.environment.displayScale
         for d in dots(around: o, landing: landing) {
-            let at = CGRect(x: d.x - d.radius, y: d.y - d.radius, width: 2 * d.radius, height: 2 * d.radius)
+            let r = d.radius * DotBall.swell
+            guard let ball = zip(Self.sides, balls).first(where: { CGFloat($0.0) >= 2 * r * scale })?.1 ?? balls.last else { continue }
             // Grey on white is fainter than the same grey on black.
-            let light = dark ? d.brightness : pow(d.brightness, 0.68)
-            let s = Int((min(1, light) * 16).rounded())
-            if s > 0 { silver[s].addEllipse(in: at) }
+            c.opacity = min(1, dark ? d.brightness : pow(d.brightness, 0.68))
+            c.draw(ball, in: CGRect(x: d.x - r, y: d.y - r, width: 2 * r, height: 2 * r))
         }
-        let ink = dark ? Color(white: 0.95) : Color(white: 0.12)
-        for i in 1...16 {
-            if !silver[i].isEmpty { c.fill(silver[i], with: .color(ink.opacity(Double(i) / 16))) }
-        }
+        c.opacity = 1
     }
 }
