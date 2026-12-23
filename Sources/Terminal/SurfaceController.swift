@@ -374,6 +374,10 @@ final class SurfaceController {
         return (Int(size.columns), Int(size.rows))
     }
 
+    /// Whether the terminal has taken on the surface's size. It follows on
+    /// another thread, in steps while the font and scale are applied.
+    var gridIsCurrent: Bool { lastReportedGrid == gridSize }
+
     fileprivate func reportResize(_ columns: Int, _ rows: Int) {
         guard columns > 0, rows > 0 else { return }
         guard (columns, rows) != lastReportedGrid else { return }

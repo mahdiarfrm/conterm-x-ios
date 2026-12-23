@@ -71,11 +71,18 @@ final class PaneModel: Identifiable {
     /// True when there is nothing to come back for.
     private func follow() async throws -> Bool {
         if case .lost = state {} else { state = .connecting }
-        // Its place on the screen gives its size.
-        var waited = 0
-        while size == nil || view.window == nil {
+        // Its place on the screen gives its size. The screen the server sends
+        // must meet a terminal of that size: a shorter one pushes the first
+        // lines into the history, where growing again leaves them.
+        var waited = 0, steady = 0, last: Cx.Size?
+        while steady < 4 {
             try await Task.sleep(for: .milliseconds(16))
             waited += 1
+            let now = view.window != nil && view.controller?.gridIsCurrent == true ? size : nil
+            steady = now != nil && now?.cols == last?.cols && now?.rows == last?.rows ? steady + 1 : 0
+            last = now
+            // A layout that never rests is taken as it is after a second.
+            if waited > 60, now != nil { break }
             if waited > 600 { throw LinkError("The terminal isn't on the screen.") }
         }
         let c = try await machine.machine.open()
