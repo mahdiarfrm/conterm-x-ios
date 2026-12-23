@@ -4,9 +4,11 @@ import SwiftUI
 /// of its X and leaves again.
 struct Wordmark: View {
     var height: CGFloat = 56
+    /// Nil lets the violet come and go by itself.
+    var isLit: Bool?
     var body: some View {
         ZStack {
-            LetterX(from: .name)
+            LetterX(from: .name, isLit: isLit)
             Image("Wordmark").resizable().foregroundStyle(.primary)
         }
         .frame(width: height * LetterX.art.width / LetterX.art.height, height: height)

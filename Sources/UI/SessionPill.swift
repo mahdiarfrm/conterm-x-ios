@@ -21,28 +21,34 @@ struct SessionPill: View {
     var body: some View {
         GlassEffectContainer(spacing: 14) {
             HStack(alignment: .top, spacing: 8) {
-                if !isOpen, showsBack {
-                    Button(action: back) { Image(systemName: backSymbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(.circle) }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .glassEffectID("back", in: glass)
-                        .accessibilityLabel(backSymbol == "sidebar.left" ? "Sidebar" : "Back")
+                // One on each side, so that the name is in the middle.
+                if !isOpen {
+                    if showsBack { side(backSymbol, backSymbol == "sidebar.left" ? "Show Sidebar" : "Back", back).glassEffectID("back", in: glass) }
+                    else { Color.clear.frame(width: 44, height: 44) }
+                    Spacer(minLength: 0)
                 }
                 VStack(spacing: 0) {
                     head
-                    if isOpen { panel.transition(.opacity) }
+                    if isOpen { panel.transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -10)).animation(.spring(duration: 0.35).delay(0.09)), removal: .opacity.animation(.easeOut(duration: 0.12)))) }
                 }
                 .frame(maxWidth: isOpen ? 420 : 300)
                 .clipShape(shape)
                 .glassEffect(.regular.interactive(!isOpen), in: shape)
                 .glassEffectID("pill", in: glass)
-                // The room of the way back, so the name is in the middle.
-                if !isOpen, showsBack { Color.clear.frame(width: 44, height: 44) }
+                if !isOpen {
+                    Spacer(minLength: 0)
+                    side("plus", "New Tab", actions.tab).glassEffectID("tab", in: glass)
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .accessibilityAction(.escape) { if isOpen { toggle() } else { back() } }
+    }
+
+    private func side(_ symbol: String, _ label: LocalizedStringKey, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) { RoundFace(symbol: symbol) }.buttonStyle(Pressed(depth: 0.9))
+            .glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(label)
     }
 
     private var shape: RoundedRectangle { .init(cornerRadius: isOpen ? 30 : 22, style: .continuous) }
@@ -60,31 +66,36 @@ struct SessionPill: View {
                 state
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.name.isEmpty ? "Session" : model.name).font(.subheadline.weight(.semibold))
-                    if let note { Text(note).font(.caption).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText()) }
+                    if let note { Text(note).font(.caption).foregroundStyle(Color.detail).monospacedDigit().contentTransition(.numericText()) }
                 }
                 .lineLimit(1)
                 if isOpen { Spacer(minLength: 0) }
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary).rotationEffect(.degrees(isOpen ? 180 : 0))
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Color.detail).rotationEffect(.degrees(isOpen ? 180 : 0))
             }
             .padding(.horizontal, 16)
             .frame(minHeight: isOpen ? 56 : 44)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
         .accessibilityLabel("\(model.name), \(note ?? "")")
         .accessibilityHint(isOpen ? "Closes the terminals and actions" : "Shows the terminals and actions")
     }
 
-    @ViewBuilder private var state: some View {
+    /// One mark for the connection and the work, so that each turns into the
+    /// next.
+    private var form: DotMark.Form? {
         switch pane?.state {
-        case .connecting where pane?.drawn == true, .lost where pane?.drawn == true: DotMark(size: 22, form: .connecting)
-        case .ended: Image(systemName: "stop.circle").foregroundStyle(.secondary)
-        default:
-            switch group {
-            case .working: DotMark(size: 22, form: .sphere)
-            case .waiting, .done: Image(systemName: group.symbol).foregroundStyle(group.tint)
-            case .idle: EmptyView()
-            }
+        case .connecting where pane?.drawn == true: .connecting
+        case .lost where pane?.drawn == true: .lost
+        case .ended: nil
+        default: group == .working ? .sphere : nil
+        }
+    }
+    @ViewBuilder private var state: some View {
+        if let form { DotMark(size: 24, form: form).transition(.scale(scale: 0.4).combined(with: .opacity)) }
+        else if case .ended = pane?.state { Image(systemName: "stop.circle").foregroundStyle(Color.detail) }
+        else if group == .waiting || group == .done {
+            Image(systemName: group.symbol).foregroundStyle(group.tint).contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)
         }
     }
 
@@ -108,7 +119,7 @@ struct SessionPill: View {
                 VStack(spacing: 2) {
                     ForEach(model.tabs) { tab in
                         ForEach(tab.tree.panes, id: \.self) { p in
-                            Button { toggle(); model.pane = p } label: { row(p, in: tab) }.buttonStyle(.plain)
+                            Button { toggle(); model.pane = p } label: { row(p, in: tab) }.buttonStyle(Pressed())
                                 .accessibilityAddTraits(p == model.pane ? .isSelected : [])
                         }
                     }
@@ -128,7 +139,7 @@ struct SessionPill: View {
             }
             .padding(.horizontal, 8)
             Button(role: .destructive, action: run(actions.close)) { Text("Close Terminal").frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect) }
-                .buttonStyle(.plain).foregroundStyle(.red).disabled(model.pane == nil)
+                .buttonStyle(Pressed()).foregroundStyle(.red).disabled(model.pane == nil)
                 .padding(.bottom, 6)
         }
     }
@@ -141,12 +152,12 @@ struct SessionPill: View {
             Spacer(minLength: 0)
             if here { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
         }
-        .padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
+        .padding(.horizontal, 8).frame(minHeight: 48).contentShape(.rect)
         .background { if here { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.primary.opacity(0.1)) } }
     }
 
     @ViewBuilder private func mark(_ g: Fleet.Group, split: Bool) -> some View {
-        if g == .idle { Image(systemName: split ? "rectangle.split.2x1" : "terminal").foregroundStyle(.secondary) } else { StateMark(group: g) }
+        if g == .idle { Image(systemName: split ? "rectangle.split.2x1" : "terminal").foregroundStyle(Color.detail) } else { StateMark(group: g) }
     }
 
     private func action(_ title: LocalizedStringKey, _ symbol: String, _ f: @escaping () -> Void) -> some View {
@@ -157,61 +168,77 @@ struct SessionPill: View {
             }
             .frame(maxWidth: .infinity, minHeight: 60).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
     }
 }
 
-/// While a terminal is on its way: the X, then the terminal out of it.
+/// While a terminal is on its way: the X, whose dots become its first lines.
 struct Opening: View {
     let model: PaneModel
     let machine: String
     let retry: () -> Void
     @State private var gone: Bool
+    @State private var flown: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
     init(model: PaneModel, machine: String, retry: @escaping () -> Void) {
         self.model = model; self.machine = machine; self.retry = retry
         // One that was open before is there at once, and stays while it
         // reconnects; the pill tells of that.
-        _gone = State(initialValue: model.drawn)
+        _gone = State(initialValue: model.drawn); _flown = State(initialValue: model.drawn)
     }
 
-    private var phase: DotMark.Form {
+    private var form: DotMark.Form {
         switch model.state { case .live, .ended: .connected; case .lost: .lost; case .connecting: .connecting }
-    }
-    @ViewBuilder private var words: some View {
-        if case .lost(let why) = model.state {
-            Text("Can’t Connect").font(.headline)
-            Text(why).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Try Again", action: retry).buttonStyle(.glass).controlSize(.large).padding(.top, 10)
-        } else {
-            Text("Connecting to \(machine)").font(.subheadline).foregroundStyle(.secondary).opacity(phase == .connected ? 0 : 1)
-        }
-    }
-    private var picture: some View {
-        VStack(spacing: 18) {
-            DotMark(size: 116, form: phase).scaleEffect(gone && !still ? 2.6 : 1)
-            VStack(spacing: 6) { words }.frame(minHeight: 60, alignment: .top)
-        }
-        .padding(32).opacity(gone ? 0 : 1)
     }
     private func feel(_ was: DotMark.Form, _ now: DotMark.Form) -> SensoryFeedback? {
         switch now { case .connected: .success; case .lost: .error; default: nil }
     }
 
     var body: some View {
-        ZStack {
-            Color(uiColor: .terminal).opacity(gone ? 0 : 1)
-            picture
+        GeometryReader { g in
+            let whole = CGSize(width: g.size.width, height: g.size.height), middle = CGPoint(x: whole.width / 2, y: whole.height * 0.42)
+            ZStack {
+                Color(uiColor: .terminal).opacity(gone ? 0 : 1)
+                if !flown {
+                    DotFieldView(form: form, side: 132, middle: middle, landing: Self.lines(in: whole))
+                    words.frame(maxWidth: 320).position(x: middle.x, y: middle.y + 152).opacity(form == .connected ? 0 : 1)
+                }
+            }
         }
-        .allowsHitTesting(!gone)
-        .accessibilityHidden(gone)
-        .task(id: phase) {
-            guard phase == .connected else { return }
-            // The strokes finish first; one idea at a time.
-            try? await Task.sleep(for: .seconds(still ? 0.1 : 0.4))
-            withAnimation(still ? .easeInOut(duration: 0.25) : .smooth(duration: 0.45)) { gone = true }
+        .animation(.smooth(duration: 0.25), value: form)
+        // What comes through the dots can be touched at once.
+        .allowsHitTesting(form != .connected && !gone)
+        .accessibilityHidden(form == .connected)
+        .task(id: form) {
+            guard form == .connected, !flown else { return }
+            try? await Task.sleep(for: .seconds(still ? 0.05 : 0.38))
+            withAnimation(.smooth(duration: 0.35)) { gone = true }
+            try? await Task.sleep(for: .seconds(0.5))
+            flown = true
         }
-        .sensoryFeedback(trigger: phase, feel)
+        .sensoryFeedback(trigger: form, feel)
+    }
+
+    private var words: some View {
+        VStack(spacing: 8) {
+            if case .lost(let why) = model.state {
+                Text("Can’t Connect").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
+                Text(why).font(.subheadline).foregroundStyle(Color.detail)
+                Button("Try Again", action: retry).buttonStyle(Inked(wide: false)).padding(.top, 12)
+            } else {
+                Text("Connecting to \(machine)").font(.subheadline).foregroundStyle(Color.detail)
+            }
+        }
+        .multilineTextAlignment(.center).frame(height: 150, alignment: .top)
+    }
+
+    /// Places along lines of uneven length, as output has them.
+    private static func lines(in s: CGSize) -> [CGPoint] {
+        let lengths = [0.5, 0.0, 0.72, 0.86, 0.0, 0.42, 0.3, 0.64, 0.76, 0.2]
+        return (0..<320).map { i in
+            let row = (i * 7) % lengths.count, long = max(0.1, lengths[row]), u = (Double(i) * 0.618034).truncatingRemainder(dividingBy: 1)
+            return .init(x: 14 + u * long * min(s.width - 28, 520), y: 64 + Double(row) * 16)
+        }
     }
 }

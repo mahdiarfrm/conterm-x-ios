@@ -23,15 +23,8 @@ struct MachineList: View {
         List {
             ForEach(fleet.machines) { m in
                 Button { editing = m.machine } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.machine.name)
-                            Text(m.machine.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        Text(state(m)).font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    Entry(title: Text(m.machine.name), detail: Text(m.machine.detail)) { mark(m) } tail: { Text(state(m)).contentTransition(.interpolate) }
+                        .lineLimit(1)
                 }
                 .tint(.primary)
                 .swipeActions { Button("Remove", systemImage: "trash") { removing = m }.tint(.red) }
@@ -40,10 +33,20 @@ struct MachineList: View {
                     Button("Remove", systemImage: "trash", role: .destructive) { removing = m }
                 }
             }
+            .listRowBackground(RowFill())
             OfferedMachines(fleet: fleet)
             if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
         }
-        .overlay { if fleet.machines.isEmpty, tailnet.phase == .off { ContentUnavailableView("No Machines", systemImage: "desktopcomputer") } }
+        .modifier(Grouped())
+        .animation(.spring(duration: 0.4, bounce: 0.15), value: fleet.machines.map(\.id))
+        .overlay {
+            if fleet.machines.isEmpty, tailnet.phase == .off {
+                VStack(spacing: 24) {
+                    DotMark(size: 132, form: .connected)
+                    Text("No Machines").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
+                }
+            }
+        }
         .task(id: fleet.asked) { await fleet.look() }
         .navigationTitle("Machines")
         .navigationBarTitleDisplayMode(.inline)
@@ -54,6 +57,13 @@ struct MachineList: View {
                             titleVisibility: .visible, presenting: removing) { m in
             Button("Remove \(m.machine.name)", role: .destructive) { fleet.remove(m) }
         } message: { _ in Text("Its sessions keep running there.") }
+    }
+    @ViewBuilder private func mark(_ m: MachineModel) -> some View {
+        switch m.state {
+        case .ready: Image(systemName: "desktopcomputer")
+        case .connecting: DotMark(size: 26, form: .connecting)
+        case .lost: DotMark(size: 26, form: .lost)
+        }
     }
     private func state(_ m: MachineModel) -> String {
         switch m.state { case .ready: "Connected"; case .connecting: "Connecting"; case .lost: "No answer" }
@@ -72,28 +82,25 @@ struct OfferedMachines: View {
             if tailnet.phase == .running {
                 Section {
                     if fleet.looking {
-                        HStack(spacing: 12) { DotMark(size: 24, form: .connecting).frame(width: 28); Text("Looking for your machines") }
+                        Entry(title: Text("Looking for your machines")) { DotMark(size: 26, form: .connecting) } tail: {}
                     } else {
-                        Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(.secondary)
+                        Text(fleet.found.contains(where: \.open) ? "All your open machines are added" : "None of your machines is open to this device").foregroundStyle(Color.detail)
                         Button("Look Again") { Task { await fleet.look() } }
                     }
                 } header: { TailscaleTitle("On Your Tailnet") } footer: { Text(Self.how) }
+                .listRowBackground(RowFill())
             }
         } else {
             Section {
                 ForEach(fleet.offered, id: \.name) { m in
                     Button { withAnimation { fleet.add(m) }; added() } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 28)
-                            Text(m.name)
-                            Spacer(minLength: 8)
-                            Image(systemName: "plus").foregroundStyle(.secondary)
-                        }
+                        Entry(title: Text(m.name)) { Image(systemName: "desktopcomputer") } tail: { Image(systemName: "plus") }
                     }
                     .tint(.primary)
                     .accessibilityLabel("Add \(m.name)")
                 }
             } header: { TailscaleTitle("On Your Tailnet") }
+            .listRowBackground(RowFill())
         }
     }
 }
@@ -130,21 +137,24 @@ struct MachineEditor: View {
                 }
                 if way == 0, machine == nil || tailnet.phase == .expired { TailscaleSignIn(tailnet: tailnet) }
                 if way == 0, machine == nil { OfferedMachines(fleet: fleet) { dismiss() } }
-                if way == 0 { tailscale } else { overSSH }
-                if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name") } }
+                Group { if way == 0 { tailscale } else { overSSH } }.listRowBackground(RowFill())
+                if machine != nil || made != nil { Section { TextField("Name", text: $name, prompt: Text(suggested.isEmpty ? "Optional" : suggested)) } header: { Text("Name").modifier(Headed()) }.listRowBackground(RowFill()) }
                 if let problem {
                     Section {
                         Label { Text(problem) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
                         Button("Save Anyway") { save() }
                     }
+                    .listRowBackground(RowFill())
                 }
             }
+            .modifier(Grouped())
+            .animation(.spring(duration: 0.35, bounce: 0.1), value: way)
             .navigationTitle(machine == nil ? "Add a Machine" : "Edit Machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { testing?.cancel(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if testing != nil { ProgressView() } else {
+                    if testing != nil { DotMark(size: 24, form: .connecting) } else {
                         Button(machine == nil ? "Add" : "Save", systemImage: "checkmark", action: check).disabled(made == nil)
                     }
                 }
@@ -161,7 +171,7 @@ struct MachineEditor: View {
     private var tailscale: some View {
         Section {
             TextField("Name on your tailnet", text: $typed).plainTyping().focused($focus, equals: .tailnet)
-        } header: { if machine == nil { Text("By Name") } } footer: {
+        } header: { if machine == nil { Text("By Name").modifier(Headed()) } } footer: {
             if tailnet.phase == .off { Text("With the Tailscale app on, here and on that machine.\n\(Text(OfferedMachines.how))") }
             else if tailnet.phase == .running, !fleet.offered.isEmpty { Text(OfferedMachines.how) }
         }
@@ -308,29 +318,33 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 TailscaleSettings(tailnet: tailnet)
-                Section {
-                    NavigationLink { MachineList(fleet: .shared) } label: { LabeledContent("Machines", value: "\(Fleet.shared.machines.count)") }
-                }
-                Section("Look") {
-                    Picker("Appearance", selection: $look) { ForEach(Look.allCases) { Text($0.title).tag($0) } }
-                }
-                Section {
-                    TerminalSample(step: size)
-                    Stepper("Text Size", value: $size, in: TextSize.range)
-                } footer: { Text("For sessions you open from now on.") }
-                if !keys.keys.isEmpty {
-                    Section("SSH Keys") {
-                        ForEach(keys.keys) { k in LabeledContent(k.name, value: k.format.label) }
-                            .onDelete { $0.map { keys.keys[$0] }.forEach(keys.delete) }
+                Group {
+                    Section {
+                        NavigationLink { MachineList(fleet: .shared) } label: { LabeledContent("Machines", value: "\(Fleet.shared.machines.count)") }
                     }
+                    Section {
+                        Picker("Appearance", selection: $look) { ForEach(Look.allCases) { Text($0.title).tag($0) } }
+                    } header: { Text("Look").modifier(Headed()) }
+                    Section {
+                        TerminalSample(step: size)
+                        Stepper("Text Size", value: $size, in: TextSize.range)
+                    } footer: { Text("For sessions you open from now on.") }
+                    if !keys.keys.isEmpty {
+                        Section {
+                            ForEach(keys.keys) { k in LabeledContent(k.name, value: k.format.label) }
+                                .onDelete { $0.map { keys.keys[$0] }.forEach(keys.delete) }
+                        } header: { Text("SSH Keys").modifier(Headed()) }
+                    }
+                    Section {
+                        Button("Show the Welcome Again") { welcoming = true }
+                        NavigationLink("Licences") { NoticesView() }
+                        Wordmark(height: 40).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL. Tailscale’s own library, under its BSD licence; this app isn’t made by Tailscale.") }
                 }
-                Section {
-                    Button("Show the Welcome Again") { welcoming = true }
-                    NavigationLink("Licences") { NoticesView() }
-                    Wordmark(height: 40).frame(maxWidth: .infinity).padding(.vertical, 8)
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                } footer: { Text("Terminal by Ghostty. SSH by libssh2 and OpenSSL. Tailscale’s own library, under its BSD licence; this app isn’t made by Tailscale.") }
+                .listRowBackground(RowFill())
             }
+            .modifier(Grouped())
             .fullScreenCover(isPresented: $welcoming) { WelcomeView(.init(fleet: .shared, tailnet: tailnet)) { welcoming = false } }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

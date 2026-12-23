@@ -11,6 +11,7 @@ struct SessionView: View {
     let back: () -> Void
     let showsBack: Bool
     @State private var isOpen = false
+    @State private var waited = false
     @State private var renaming = false
     @State private var name = ""
     @State private var model: SessionModel
@@ -52,8 +53,10 @@ struct SessionView: View {
             .onChange(of: fleet.reconnects) { model.restart(shown) }
             .onChange(of: phase) { _, p in if p == .background { model.leave() } }
             .onDisappear { model.leave() }
+            .task { try? await Task.sleep(for: .seconds(3)); waited = true }
             #if DEBUG
             .task { if ProcessInfo.processInfo.environment["CX_STAGE_PANEL"] != nil { try? await Task.sleep(for: .seconds(2)); withAnimation(.spring) { isOpen = true } } }
+            .task { for await step in Staging.steps() where step == "panel" { withAnimation(.spring(duration: 0.45, bounce: 0.2)) { isOpen.toggle() } } }
             #endif
             .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
             .onChange(of: photos) { _, p in if !p.isEmpty { photos = []; send(p) } }
@@ -104,18 +107,12 @@ struct SessionView: View {
             }
             .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
-            ContentUnavailableView {
-                VStack(spacing: 14) { DotMark(size: 96, form: .lost); Text("Can’t Open the Session") }
-            } description: { Text(p) } actions: { Button("Try Again") { Task { await model.load() } }.buttonStyle(.glass) }
-        } else if model.loaded {
-            ContentUnavailableView {
-                Label("No Terminals", systemImage: "terminal")
-            } description: { Text("All of its shells have ended.") } actions: {
-                Button("New Terminal") { problems.run { try await model.newTab() } }.buttonStyle(.glass)
-            }
+            Stand(form: .lost, title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
+        } else if model.loaded, model.hadTerminals || waited {
+            Stand(form: .connected, title: "No Terminals", detail: String(localized: "All of its shells have ended.")) { Button("New Terminal") { problems.run { try await model.newTab() } } }
         } else {
-            VStack(spacing: 18) { DotMark(size: 116, form: .connecting); Text("Connecting to \(machine.machine.name)").font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 60, alignment: .top) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // An empty session that stays empty says so in the end.
+            Stand(form: .connecting, title: nil, detail: String(localized: "Connecting to \(machine.machine.name)")) { EmptyView() }
         }
     }
 
@@ -206,5 +203,26 @@ struct PaneTreeView: View {
                 }
             }
         }
+    }
+}
+
+/// In place of a terminal, where the X of one that opens is.
+private struct Stand<Action: View>: View {
+    let form: DotMark.Form
+    let title: LocalizedStringKey?
+    let detail: String
+    @ViewBuilder let action: Action
+    var body: some View {
+        GeometryReader { g in
+            let y = g.size.height * 0.42
+            DotMark(size: 132, form: form).position(x: g.size.width / 2, y: y)
+            VStack(spacing: 8) {
+                if let title { Text(title).font(.title3.weight(.semibold)).foregroundStyle(Color.text) }
+                Text(detail).font(.subheadline).foregroundStyle(Color.detail)
+                action.buttonStyle(Inked(wide: false)).padding(.top, 12)
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: 320).frame(height: 150, alignment: .top).position(x: g.size.width / 2, y: y + 152)
+        }
+        .ignoresSafeArea()
     }
 }

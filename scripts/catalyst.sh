@@ -20,7 +20,7 @@ NODE=(Vendor/cxtailnet.xcframework/ios-arm64-maccatalyst/libcxtailnet.a -framewo
 [[ -z ${FAKE:-} ]] || NODE=(-D FAKE_TAILNET)
 build() { # output, then sources
     local to=$1; shift
-    xcrun swiftc -swift-version 6 -D DEBUG -Onone -j 5 -module-name ContermX -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
+    xcrun swiftc -swift-version 6 -D DEBUG ${OPT:--Onone} -j 5 -module-name ContermX -target arm64-apple-ios26.0-macabi -sdk "$SDK" \
         -Fsystem $IOS/System/Library/Frameworks -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -Xcc -I$IOS/usr/include \
         -import-objc-header Sources/Terminal/Bridging.h -Xcc -IVendor/include -Xcc -IVendor/GhosttyKit.xcframework/ios-arm64/Headers \
         "$@" "${NODE[@]}" -L$OUT/lib -lGhosttyKit -lssh2 -lssl -lcrypto -lc++ -lresolv \

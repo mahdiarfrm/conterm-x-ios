@@ -165,7 +165,7 @@ extension Ghostty {
             // The cursor is the first thing a working terminal shows, before
             // any output arrives at all.
             // Room at the rounded corner so text isn't flush with it.
-            "window-padding-x = 6",
+            "window-padding-x = 12",
             "window-padding-y = 4",
         ]
 

@@ -43,6 +43,40 @@ extension Color {
     static let text = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.97, alpha: 1) : .init(white: 0.06, alpha: 1) })
 }
 
+/// Behind every list: black or near white, and a little of the welcome's light.
+struct Ground: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        ZStack {
+            scheme == .dark ? Color(uiColor: .terminal) : Color(white: 0.965)
+            Aurora(page: .ready, moves: false, strength: scheme == .dark ? 0.34 : 0.5)
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    /// What the home indicator, or the keyboard, takes at the bottom.
+    @Entry var bottomInset: CGFloat = 0
+}
+
+/// Keeps a floating bar clear of the home indicator without leaving all of
+/// its space empty, as the system's own bars do.
+struct OverHome: ViewModifier {
+    let gap: CGFloat
+    @Environment(\.bottomInset) private var inset
+    func body(content: Content) -> some View { content.padding(.bottom, (16...40).contains(inset) ? 22 - inset : gap) }
+}
+
+/// The edge that keeps glass apart from a light ground.
+struct Edged<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.overlay { shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.1), lineWidth: 0.5).allowsHitTesting(false) }
+    }
+}
+
 /// What the lists are made of: a quiet pane with a hairline edge.
 struct Card: ViewModifier {
     var isSelected = false
@@ -54,6 +88,53 @@ struct Card: ViewModifier {
             .background(fill, in: shape)
             .overlay { shape.strokeBorder(dark ? Color.white.opacity(0.1) : Color.black.opacity(0.08), lineWidth: 0.5) }
             .contentShape(shape)
+    }
+}
+
+/// A form or grouped list on the same ground and margins as the session list.
+struct Grouped: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .contentMargins(.horizontal, Grid.margin, for: .scrollContent)
+            .listSectionSpacing(28)
+            .background { Ground() }
+    }
+}
+
+/// A section's header on the edge of its card.
+struct Headed: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
+            .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
+    }
+}
+
+/// The fill of a card, for the rows of a grouped list.
+struct RowFill: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View { scheme == .dark ? Color.white.opacity(0.075) : Color.white.opacity(0.8) }
+}
+
+/// Icon, title, one line of detail and what is at the end of the row, on the
+/// columns of the session list.
+struct Entry<Icon: View, Tail: View>: View {
+    let title: Text
+    var detail: Text?
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let tail: Tail
+    var body: some View {
+        HStack(spacing: Grid.gap) {
+            icon.foregroundStyle(Color.detail).frame(width: Grid.icon)
+            VStack(alignment: .leading, spacing: Grid.line) {
+                title.font(.headline).foregroundStyle(Color.text)
+                if let detail { detail.font(.subheadline).foregroundStyle(Color.detail) }
+            }
+            Spacer(minLength: 8)
+            tail.font(.subheadline).foregroundStyle(Color.detail)
+        }
+        .padding(.vertical, 4)
+        .contentShape(.rect)
     }
 }
 

@@ -10,6 +10,7 @@ struct HomePill: View {
     @State private var searching = false
     @FocusState private var focused: Bool
     @Namespace private var glass
+    @Environment(RowFrames.self) private var rows: RowFrames?
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var ready: [MachineModel] { fleet.machines.filter { $0.state == .ready } }
@@ -23,18 +24,18 @@ struct HomePill: View {
                         TextField("Sessions", text: $search).focused($focused).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
                     }
                     .padding(.horizontal, 18).frame(height: Grid.bar)
-                    .glassEffect(.regular.interactive(), in: .capsule).glassEffectID("search", in: glass)
+                    .glassEffect(.regular.interactive(), in: .capsule).modifier(Edged(shape: .capsule)).glassEffectID("search", in: glass)
                     round("xmark", "Stop Searching") { turn(false) }.glassEffectID("machines", in: glass)
                 } else {
                     round("magnifyingglass", "Search") { turn(true) }.glassEffectID("search", in: glass)
                     newSession
                         .buttonStyle(Pressed(depth: 0.94))
-                        .glassEffect(.regular.interactive(), in: .capsule).glassEffectID("new", in: glass)
+                        .glassEffect(.regular.interactive(), in: .capsule).modifier(Edged(shape: .capsule)).glassEffectID("new", in: glass)
                     round("desktopcomputer", "Machines", machines).glassEffectID("machines", in: glass)
                 }
             }
         }
-        .padding(.horizontal, Grid.margin).padding(.vertical, 8)
+        .padding(.horizontal, Grid.margin).padding(.top, 8).modifier(OverHome(gap: 12))
         .onChange(of: focused) { if !focused, search.isEmpty, searching { turn(false) } }
     }
 
@@ -46,12 +47,13 @@ struct HomePill: View {
     private func round(_ symbol: String, _ label: LocalizedStringKey, _ f: @escaping () -> Void) -> some View {
         Button(action: f) { Image(systemName: symbol).font(.body.weight(.medium)).frame(width: Grid.bar, height: Grid.bar).contentShape(.circle) }
             .buttonStyle(Pressed(depth: 0.94)).accessibilityLabel(label)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassEffect(.regular.interactive(), in: .circle).modifier(Edged(shape: .circle))
     }
 
     private var face: some View {
         Label("New Session", systemImage: "plus").font(.body.weight(.semibold)).lineLimit(1)
             .frame(maxWidth: .infinity).frame(height: Grid.bar).contentShape(.capsule)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows?.button = $0 }
     }
     @ViewBuilder private var newSession: some View {
         if ready.count > 1 { Menu { ForEach(ready) { m in Button(m.machine.name, systemImage: "desktopcomputer") { new(m) } } } label: { face } }

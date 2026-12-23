@@ -12,7 +12,7 @@ import os
 final class SurfaceController {
 
     /// Bytes the terminal wants sent to the far end. Called on libghostty's
-    /// IO thread, hopped to the main actor before it reaches you.
+    /// IO thread, hopped to the main actor before it is delivered.
     var onWrite: ((Data) -> Void)?
 
     /// The terminal resized. Forward this to the remote pty.
@@ -29,7 +29,7 @@ final class SurfaceController {
     private var lastPushedSize: CGSize = .zero
     private var lastPushedScale: CGFloat = 0
 
-    /// The size we last told the far end about, so a layout that doesn't
+    /// The size last sent to the far end, so a layout that doesn't
     /// change the *cell* grid doesn't generate an SSH window-change.
     private var lastReportedGrid: (columns: Int, rows: Int) = (0, 0)
 
@@ -178,7 +178,7 @@ final class SurfaceController {
         key.unshifted_codepoint = stroke.unshifted.value
 
         // Return has to reach the far end as CR: a shell's line discipline
-        // ignores a bare LF, which is how Return once appeared to do nothing.
+        // ignores a bare LF.
         let produced = scalar == "\n" ? "\r" : String(scalar)
         // A Ctrl or Alt chord produces no text of its own; libghostty derives
         // the control byte from the keycode, and passing the letter as well

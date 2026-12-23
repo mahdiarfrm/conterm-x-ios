@@ -32,8 +32,16 @@ struct DotFieldView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var calm
 
+    /// Slow forms and small marks need fewer frames; nil is every one.
+    private var step: Double? {
+        if calm { return 1 / 20 }
+        if form == .sphere || form == .lost { return 1 / 24 }
+        if power.isLow { return 1 / 30 }
+        return side < 110 ? 1 / 60 : nil
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: calm ? 1 / 20 : power.isLow ? 1 / 30 : side < 56 ? 1 / 60 : nil, paused: !seen || phase == .background)) { now in
+        TimelineView(.animation(minimumInterval: step, paused: !seen || phase == .background)) { now in
             Canvas { c, s in
                 let o = middle ?? .init(x: s.width / 2, y: s.height / 2)
                 swarm.advance(to: now.date.timeIntervalSinceReferenceDate, form: form, side: side, finger: finger.map { .init(x: ($0.x - o.x) / side * 2, y: ($0.y - o.y) / side * 2) }, calm: calm)

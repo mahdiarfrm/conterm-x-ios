@@ -9,6 +9,8 @@ final class SessionModel {
     private(set) var tabs: [SessionTab] = []
     private(set) var name = ""
     private(set) var loaded = false
+    /// A new session is there a moment before its first shell.
+    private(set) var hadTerminals = false
     private(set) var problem: String?
     /// The pane being used. Its tab is the one shown.
     var pane: String? { didSet { if pane != oldValue { onPane?() } } }
@@ -52,6 +54,7 @@ final class SessionModel {
         let new = SessionLayout.tabs(s, live: live)
         if new != tabs { tabs = new }
         loaded = true
+        if !order.isEmpty { hadTerminals = true }
         problem = nil
         let now = order
         if let c = coming, now.contains(c) { coming = nil; pane = c }

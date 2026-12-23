@@ -1,74 +1,62 @@
 import SwiftUI
 
-/// The one space all pages of the welcome are in: soft light that drifts and
-/// finds a new order on every page, and the X that goes along.
+/// Where the parts of a welcome page are. They keep their places from page to
+/// page; only what is in them changes.
+struct WelcomePlan {
+    /// The middle and the size of the X.
+    let mark: CGPoint, side: Double
+    /// Where the words begin, below the top of the safe area.
+    let words: Double
+    /// The column of words and buttons.
+    let column: Double
+    /// On a phone on its side the X is on the left, the words on the right.
+    let isWide: Bool
+
+    init(_ size: CGSize, safe: EdgeInsets) {
+        let height = size.height - safe.top - safe.bottom
+        isWide = height < 480 && size.width > height
+        if isWide {
+            side = min(height * 0.6, 220)
+            mark = .init(x: safe.leading + (size.width - safe.leading - safe.trailing) * 0.25, y: safe.top + height * 0.5)
+            words = 24
+            column = min(420, (size.width - safe.leading - safe.trailing) * 0.5 - Grid.margin)
+        } else {
+            side = min(size.width * 0.52, height * 0.25, 250)
+            mark = .init(x: size.width / 2, y: safe.top + 56 + (height * 0.42 - 56) / 2)
+            words = (height * 0.42 / 8).rounded() * 8
+            column = min(420, size.width - 2 * Grid.margin)
+        }
+    }
+}
+
+/// The one space all pages of the welcome are in: soft light that finds a new
+/// order on every page, and the X that stays.
 struct WelcomeScene: View {
     let page: Welcome.Page
-    let joined: Bool
-    let busy: Bool
-    let machines: Int
+    let form: DotMark.Form
+    let plan: WelcomePlan
     /// The light runs off the screen, and the app is behind it.
     let leaving: Bool
     @State private var here = false
-    @State private var drawn = 0.0
+    @State private var isLetter = false
     @Environment(\.accessibilityReduceMotion) private var still
 
-    /// The height of a page's picture, and where its middle is.
-    static func picture(_ s: CGSize, _ page: Welcome.Page) -> (side: Double, middle: Double) {
-        let side = min(s.width * 0.74, 330, s.height * 0.36)
-        return (side, page == .hello ? s.height * 0.42 : max(side * 0.5 + 64, s.height * 0.29))
-    }
-
     var body: some View {
-        GeometryReader { g in
-            let (side, y) = Self.picture(g.size, page), middle = CGPoint(x: g.size.width / 2, y: y)
-            ZStack {
-                Aurora(page: page, spread: leaving ? 2.4 : here ? 1 : 0.35, strength: here && !leaving ? 1 : 0)
-                ZStack {
-                    if page == .connect || page == .machines {
-                        Links(joined: joined ? 1 : busy ? 0.36 : 0, count: page == .machines && machines > 0 ? min(machines, 6) : 5)
-                            .animation(still ? .easeInOut(duration: 0.3) : .spring(duration: 1.2, bounce: 0.1), value: joined ? 2 : busy ? 1 : 0)
-                            .frame(width: side * 1.2, height: side).position(middle).transition(change)
-                    }
-                    if page == .ready { DotMark(size: side * 0.62, form: .sphere).position(middle).transition(change) }
-                    letter(side, name(g.size)).position(xSpot(name(g.size), middle))
-                    if page == .hello {
-                        Image("Wordmark").resizable().foregroundStyle(.primary).frame(width: name(g.size), height: name(g.size) * 380 / 1190)
-                            .blur(radius: here || still ? 0 : 14).opacity(here ? 1 : 0).offset(x: here || still ? 0 : -26)
-                            .animation(still ? .easeIn : .spring(duration: 0.9, bounce: 0.1).delay(0.5), value: here)
-                            .position(middle).transition(change)
-                    }
-                }
-                .opacity(leaving ? 0 : 1).scaleEffect(leaving && !still ? 1.25 : 1)
-            }
+        ZStack {
+            Aurora(page: page, spread: leaving ? 2.4 : here ? 1 : 0.35, strength: here && !leaving ? 1 : 0)
+            // It comes as the sphere and turns into the letter.
+            DotFieldView(form: isLetter || still ? form : .sphere, side: plan.side, middle: plan.mark)
+                .scaleEffect(leaving && !still ? 1.5 : here || still ? 1 : 0.7, anchor: .center)
+                .opacity(here && !leaving ? 1 : 0)
+                .animation(still ? .easeInOut(duration: 0.3) : .spring(duration: 0.8, bounce: 0.2), value: here)
         }
         .background(Color(uiColor: .terminal).opacity(leaving ? 0 : 1))
         .task {
             here = true
-            try? await Task.sleep(for: .seconds(still ? 0 : 0.25))
-            withAnimation(still ? nil : .easeInOut(duration: 0.9)) { drawn = 1 }
+            try? await Task.sleep(for: .seconds(0.7))
+            isLetter = true
         }
         .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-    private var change: AnyTransition { still ? .opacity : .scale(scale: 0.75).combined(with: .opacity) }
-
-    // MARK: The X
-
-    private func name(_ s: CGSize) -> Double { min(s.width - 32, 560) }
-    /// In the name on the first page, in the middle of the computers after.
-    private func xSpot(_ name: Double, _ middle: CGPoint) -> CGPoint {
-        let p = LetterX.place, art = LetterX.art
-        return page == .hello ? .init(x: middle.x + name * (p.midX / art.width - 0.5), y: middle.y + name * (p.midY - art.height / 2) / art.width) : middle
-    }
-    private func letter(_ side: Double, _ name: Double) -> some View {
-        let p = LetterX.place, w = page == .hello ? name * p.width / LetterX.art.width : side * 0.42
-        return ZStack {
-            if busy, page == .connect { DotMark(size: side * 0.44, form: .connecting).transition(change) }
-            else { LetterX(drawn: drawn, isLit: page == .hello ? drawn == 1 : joined).transition(.opacity) }
-        }
-        .frame(width: w, height: w * p.height / p.width)
-        .scaleEffect(page == .ready ? 0.3 : 1).opacity(page == .ready ? 0 : 1)
     }
 }
 
@@ -119,47 +107,6 @@ struct Aurora: View {
     private static func soft(_ c: Color, _ light: Double, _ radius: Double) -> RadialGradient {
         let stops = (0...10).map { i in let r = Double(i) / 10; return Gradient.Stop(color: c.opacity(light * (exp(-4.2 * r * r) - exp(-4.2)) / (1 - exp(-4.2))), location: r) }
         return RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: radius)
-    }
-}
-
-/// The user's computers around the X: lights far off, then lit and linked.
-struct Links: View, @preconcurrency Animatable {
-    var joined: Double
-    let count: Int
-    var animatableData: Double { get { joined } set { joined = newValue } }
-
-    var body: some View {
-        Loop(rate: 60, still: 2) { t in
-            Canvas { c, s in
-                let o = CGPoint(x: s.width / 2, y: s.height / 2), clear = s.height * 0.27
-                let computer = c.resolve(Image(systemName: "desktopcomputer"))
-                for i in 0..<count {
-                    let n = Double(i), turn = n / Double(count) * 2 * .pi - .pi * 0.72 + sin(t * 0.21 + n) * 0.07
-                    let far = 0.43 + sin(t * 0.5 + n * 1.7) * 0.012
-                    let p = CGPoint(x: o.x + cos(turn) * s.width * far, y: o.y + sin(turn) * s.height * far)
-                    // One after the other.
-                    let mine = min(1, max(0, joined * 1.8 - n / Double(count) * 0.8))
-                    let there = min(1, max(0, (mine - 0.75) * 4)), r = 6.5 + 14.5 * there, long = hypot(p.x - o.x, p.y - o.y)
-                    if mine > 0 {
-                        let from = clear / long, to = 1 - (r + 5) / long
-                        let at = { (u: Double) in CGPoint(x: o.x + (p.x - o.x) * u, y: o.y + (p.y - o.y) * u) }
-                        var line = Path(); line.move(to: at(from)); line.addLine(to: at(from + (to - from) * mine))
-                        c.stroke(line, with: .style(.primary.opacity(0.75)), style: .init(lineWidth: 2, lineCap: .round))
-                        if mine == 1 {
-                            let q = at(from + (to - from) * (t * 0.5 + n * 0.37).truncatingRemainder(dividingBy: 1))
-                            c.fill(Path(ellipseIn: .init(x: q.x - 3, y: q.y - 3, width: 6, height: 6)), with: .style(.primary))
-                        }
-                    }
-                    c.fill(Path(ellipseIn: .init(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .style(.primary.opacity(0.85 + 0.15 * there)))
-                    if there > 0 {
-                        var k = c; k.opacity = there
-                        var m = computer; m.shading = .color(Color(uiColor: .terminal))
-                        let w = r * 1.1, h = w * m.size.height / m.size.width
-                        k.draw(m, in: .init(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h))
-                    }
-                }
-            }
-        }
     }
 }
 

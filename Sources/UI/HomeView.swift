@@ -9,6 +9,8 @@ struct RootView: View {
     /// The one on the screen of a phone, which stays while it closes.
     @State private var opened: Opened?
     @State private var full = false
+    @State private var pulled = 0.0
+    @State private var bottom: CGFloat = 0
     @State private var rows = RowFrames()
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -23,22 +25,37 @@ struct RootView: View {
     /// the system's zoom: that one closes on a pull down, which here scrolls.
     private var narrow: some View {
         ZStack {
-            NavigationStack { HomeView(fleet: fleet, selected: $selected) }
-                .scaleEffect(full && !still ? 0.94 : 1)
+            HomeView(fleet: fleet, selected: $selected)
+                .scaleEffect(still ? 1 : 1 - 0.06 * shown)
                 .accessibilityHidden(full)
             if let opened, let m = fleet[opened.ref.machine] {
                 SessionView(ref: opened.ref, machine: m, app: app, fleet: fleet, selected: $selected) { selected = nil }
-                    .modifier(Growing(row: opened.row, open: full ? 1 : 0, still: still))
+                    .modifier(Growing(row: opened.row, open: shown, pulled: pulled, still: still))
+                    .overlay(alignment: .leading) { edge }
                     .id(opened.ref)
             }
         }
         .environment(rows)
         .onChange(of: selected, initial: true) { _, now in now.map(open) ?? close() }
     }
+    /// How much of the terminal is out of its row; a finger takes it back.
+    private var shown: Double { full ? 1 - min(0.9, max(0, pulled) / 420) : 0 }
+    /// From the left edge, where nothing of the terminal begins.
+    private var edge: some View {
+        Color.clear.frame(width: 18).contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .onChanged { d in withAnimation(.interactiveSpring) { pulled = d.translation.width } }
+                .onEnded { d in
+                    if d.translation.width > 110 || d.predictedEndTranslation.width > 240 { selected = nil }
+                    else { withAnimation(spring) { pulled = 0 } }
+                })
+            .accessibilityHidden(true)
+    }
     private var spring: Animation { still ? .easeInOut(duration: 0.25) : .spring(duration: 0.46, bounce: 0.12) }
     private func open(_ ref: SessionRef) {
         guard opened?.ref != ref else { return withAnimation(spring) { full = true } }
-        opened = .init(ref: ref, row: rows[ref])
+        // A new session has no row yet and comes out of its button.
+        opened = .init(ref: ref, row: rows[ref] ?? (rows.isNew == ref ? rows.button : nil))
         full = false
         // Placed in its row first, then it grows.
         Task { withAnimation(spring) { full = true } }
@@ -47,7 +64,7 @@ struct RootView: View {
         guard let o = opened else { return }
         opened?.row = rows[o.ref]
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(spring, completionCriteria: .logicallyComplete) { full = false } completion: { if !full, selected == nil { opened = nil } }
+        withAnimation(spring, completionCriteria: .logicallyComplete) { full = false; pulled = 0 } completion: { if !full, selected == nil { opened = nil } }
     }
 
     // MARK: A wide screen
@@ -64,8 +81,22 @@ struct RootView: View {
                 }
                 .id(selected)
             } else {
-                ContentUnavailableView { Label { Text("No Session Open") } icon: { DotMark(size: 120, form: .sphere).padding(.bottom, 8) } } description: { Text("Choose one from the list.") }
-                    .background(Color(uiColor: .terminal).ignoresSafeArea())
+                ZStack {
+                    Ground()
+                    VStack(spacing: 24) {
+                        DotMark(size: 180, form: .connected)
+                        VStack(spacing: 8) {
+                            Text("No Session Open").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
+                            Text("Choose one from the list.").font(.subheadline).foregroundStyle(Color.detail)
+                        }
+                    }
+                    if columns == .detailOnly {
+                        Button { withAnimation(still ? nil : .smooth) { columns = .all } } label: { RoundFace(symbol: "sidebar.left") }
+                            .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Show Sidebar")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+                    }
+                }
+                .toolbarVisibility(.hidden, for: .navigationBar)
             }
         }
     }
@@ -74,6 +105,8 @@ struct RootView: View {
         Group {
             if width == .compact { narrow } else { wide }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom = $0 }
+        .environment(\.bottomInset, bottom)
         .hostKeyQuestion()
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
         .accessibilityHidden(welcome != nil)
@@ -97,6 +130,17 @@ struct RootView: View {
         .onChange(of: scheme, initial: true) { app.setScheme(dark: scheme == .dark) }
         #if DEBUG
         .task { await Staging.apply(fleet) { selected = $0 } }
+        .task {
+            for await step in Staging.steps() {
+                switch step {
+                case "open": selected = fleet.items().first { $0.session.name == "Fix the login page" }?.ref
+                case "back": selected = nil
+                case "pull": withAnimation(.interactiveSpring) { pulled += 12 }
+                case "let": if pulled > 110 { selected = nil } else { withAnimation(spring) { pulled = 0 } }
+                default: break
+                }
+            }
+        }
         #endif
     }
 }
@@ -105,28 +149,39 @@ struct RootView: View {
 @MainActor @Observable
 final class RowFrames {
     @ObservationIgnored private var all: [SessionRef: CGRect] = [:]
+    /// The New Session button, and the session it made last.
+    @ObservationIgnored var button: CGRect?
+    @ObservationIgnored var isNew: SessionRef?
     subscript(_ r: SessionRef) -> CGRect? { get { all[r] } set { all[r] = newValue } }
 }
 
-/// From a row of the list to the whole screen.
+/// From a row of the list to the whole screen, and back under a finger.
 private struct Growing: ViewModifier, @preconcurrency Animatable {
     let row: CGRect?
     var open: Double
+    var pulled: Double
     let still: Bool
-    var animatableData: Double { get { open } set { open = newValue } }
+    var animatableData: AnimatablePair<Double, Double> { get { .init(open, pulled) } set { open = newValue.first; pulled = newValue.second } }
 
     func body(content: Content) -> some View {
         GeometryReader { g in
             let safe = g.safeAreaInsets
-            let whole = CGRect(x: 0, y: 0, width: g.size.width, height: g.size.height + safe.top + safe.bottom)
+            let whole = CGRect(x: 0, y: 0, width: g.size.width + safe.leading + safe.trailing, height: g.size.height + safe.top + safe.bottom)
             // A row that has scrolled away closes into the middle.
             let from = row.flatMap { $0.intersects(whole) ? $0 : nil } ?? whole.insetBy(dx: whole.width * 0.2, dy: whole.height * 0.4)
-            let p = still ? 1 : open
-            let r = CGRect(x: from.minX * (1 - p), y: from.minY * (1 - p), width: from.width + (whole.width - from.width) * p, height: from.height + (whole.height - from.height) * p)
+            let p = still ? 1 : open, away = still ? 0 : pulled * 0.35 * open
+            let r = CGRect(x: from.minX * (1 - p) + away, y: from.minY * (1 - p), width: from.width + (whole.width - from.width) * p, height: from.height + (whole.height - from.height) * p)
+            let small = r.width / whole.width
             content
-                .mask { RoundedRectangle(cornerRadius: max(0, 26 * (1 - p) + (p > 0.98 ? 0 : 30 * p)), style: .continuous).frame(width: r.width, height: max(1, r.height)).position(x: r.midX, y: r.midY).ignoresSafeArea() }
+                // The terminal is as wide as the pane it grows in.
+                .scaleEffect(small, anchor: .top)
+                .offset(x: r.midX - whole.midX - (safe.leading - safe.trailing) / 2 * (1 - small), y: r.minY - safe.top * (1 - small))
+                .mask {
+                    RoundedRectangle(cornerRadius: p > 0.995 ? 0 : Grid.corner + 26 * p, style: .continuous)
+                        .frame(width: r.width, height: max(1, r.height)).position(x: r.midX, y: r.midY).ignoresSafeArea()
+                }
                 // The last of it is the row itself again.
-                .opacity(min(1, max(0, (still ? open : open * 5))))
+                .opacity(min(1, max(0, still ? open : open * 5)))
         }
     }
 }
@@ -141,7 +196,6 @@ struct HomeView: View {
     @State private var pull = 0.0
     @State private var room = 0.0
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
     @State private var only: UUID?
     @State private var sheet: Sheet?
@@ -198,6 +252,7 @@ struct HomeView: View {
                                              machines: { sheet = .machines }, settings: { sheet = .settings }))
             #if DEBUG
             .onAppear { sheet = Staging.sheet }
+            .task { for await step in Staging.steps() where step == "new" { if let m = fleet.machines.first(where: { $0.state == .ready }) { new(m) } } }
             .task {
                 guard ProcessInfo.processInfo.environment["CX_STAGE_SHEET"] == "reply" else { return }
                 try? await Task.sleep(for: .seconds(2))
@@ -235,8 +290,7 @@ struct HomeView: View {
 
     private var list: some View {
         ZStack {
-            (scheme == .dark ? Color(uiColor: .terminal) : Color(white: 0.965)).ignoresSafeArea()
-            Aurora(page: .ready, moves: false, strength: scheme == .dark ? 0.34 : 0.5).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            Ground()
             if fleet.machines.isEmpty { first } else { sessions }
             #if DEBUG
             if ProcessInfo.processInfo.environment["CX_STAGE_GRID"] != nil { Staging.GridLines() }
@@ -303,7 +357,7 @@ struct HomeView: View {
 
     private var nothing: some View {
         VStack(spacing: 24) {
-            DotMark(size: 132, form: .sphere)
+            DotMark(size: 132, form: .connected)
             VStack(spacing: 8) {
                 Text(search.isEmpty ? "Nothing Running" : "No Matches").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                 Text(search.isEmpty ? "Start a session, and it stays when you leave." : "No session is called that.").font(.subheadline).foregroundStyle(Color.detail)
@@ -337,9 +391,9 @@ struct HomeView: View {
 
     private var first: some View {
         VStack(spacing: 32) {
-            DotMark(size: 148, form: .sphere)
+            DotMark(size: 160, form: .connecting)
             VStack(spacing: 12) {
-                Wordmark(height: 52)
+                Wordmark(height: 52, isLit: true)
                 Text("Add a Mac or Linux machine that runs Conterm X to see and use its terminals.").foregroundStyle(Color.detail).multilineTextAlignment(.center)
             }
             VStack(spacing: 10) {
@@ -388,7 +442,9 @@ struct HomeView: View {
     private func new(_ m: MachineModel) {
         problems.run {
             let id = try await m.newSession(named: nil)
-            selected = .init(machine: m.id, session: id)
+            let ref = SessionRef(machine: m.id, session: id)
+            rows?.isNew = ref
+            selected = ref
         }
     }
 }

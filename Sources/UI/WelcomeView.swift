@@ -17,21 +17,26 @@ struct WelcomeView: View {
     private var busy: Bool { tailnet.phase == .starting || (tailnet.phase == .waiting && !tailnet.pageClosed) }
 
     var body: some View {
-        ZStack {
-            WelcomeScene(page: model.page, joined: tailnet.phase == .running && (model.page != .machines || !model.open.isEmpty || model.hasMachines), busy: busy, machines: model.open.count, leaving: leaving).ignoresSafeArea()
-            GeometryReader { g in
-                ScrollView {
-                    words.opacity(leaving ? 0 : 1)
-                        .frame(maxWidth: 420).padding(.horizontal, 24)
-                        .padding(.top, under(g)).padding(.bottom, 24)
-                        .frame(maxWidth: .infinity)
+        GeometryReader { g in
+            let safe = g.safeAreaInsets
+            let plan = WelcomePlan(.init(width: g.size.width + safe.leading + safe.trailing, height: g.size.height + safe.top + safe.bottom), safe: safe)
+            ZStack(alignment: .topTrailing) {
+                WelcomeScene(page: model.page, form: form, plan: plan, leaving: leaving).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    ScrollView {
+                        words.frame(maxWidth: .infinity).padding(.bottom, Grid.pad)
+                    }
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+                    .scrollEdgeEffectStyle(.soft, for: .bottom)
+                    buttons(plan).offset(y: leaving && !still ? 60 : 0)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .opacity(leaving ? 0 : 1)
+                .frame(width: plan.column)
+                .padding(.top, plan.words)
+                .padding(.trailing, plan.isWide ? Grid.margin : (g.size.width - plan.column) / 2)
+                top.opacity(leaving ? 0 : 1)
             }
         }
-        .safeAreaInset(edge: .bottom) { buttons.opacity(leaving ? 0 : 1).offset(y: leaving && !still ? 60 : 0) }
-        .overlay(alignment: .top) { top.opacity(leaving ? 0 : 1) }
         .onAppear { shown = true }
         .onChange(of: model.isOver) {
             withAnimation(still ? .easeInOut(duration: 0.3) : .smooth(duration: 0.7)) { leaving = true }
@@ -50,10 +55,14 @@ struct WelcomeView: View {
         .accessibilityAction(.escape) { model.skip() }
     }
 
-    /// The words begin where the picture ends; that of the name is lower.
-    private func under(_ g: GeometryProxy) -> Double {
-        let whole = CGSize(width: g.size.width, height: g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom), p = WelcomeScene.picture(whole, model.page)
-        return p.middle + (model.page == .hello ? min(whole.width - 32, 560) * 0.16 + 26 : p.side * 0.54) - g.safeAreaInsets.top
+    /// Waves while something is awaited, calm once it is there.
+    private var form: DotMark.Form {
+        switch model.page {
+        case .hello: .connecting
+        case .connect: tailnet.offline ? .lost : tailnet.phase == .running || !busy ? .connected : .connecting
+        case .machines: model.open.isEmpty && !model.fleet.found.contains(where: \.open) ? .connecting : .connected
+        case .ready: .connected
+        }
     }
     private func move(_ f: () -> Void) { turned += 1; withAnimation(spring, f) }
     private var spring: Animation { still ? .easeInOut(duration: 0.25) : .spring(duration: 0.55, bounce: 0.15) }
@@ -79,10 +88,10 @@ struct WelcomeView: View {
             case .machines: machines
             case .ready:
                 page("Ready", model.hasMachines ? "Your sessions are in one list." : "Add a computer when you want to.")
-                rows {
-                    Label("Sessions that wait for you come first.", systemImage: "exclamationmark.bubble")
-                    Label(width == .compact ? "Swipe sideways for the next terminal." : "Splits are shown side by side.", systemImage: width == .compact ? "hand.draw" : "rectangle.split.2x1")
-                    Label("Touch the name above a terminal for all it can do.", systemImage: "hand.tap")
+                rows(inset: Grid.pad + Grid.icon + Grid.gap) {
+                    tip("exclamationmark.bubble", "Sessions that wait for you come first.")
+                    tip(width == .compact ? "hand.draw" : "rectangle.split.2x1", width == .compact ? "Swipe sideways for the next terminal." : "Splits are shown side by side.")
+                    tip("hand.tap", "Touch a terminal’s name for all it can do.")
                 }
             }
         }
@@ -110,7 +119,7 @@ struct WelcomeView: View {
                         HStack {
                             Text(m.name)
                             Spacer()
-                            Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? .primary : .secondary).contentTransition(.symbolEffect(.replace))
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.text : Color.detail).contentTransition(.symbolEffect(.replace))
                         }
                         .contentShape(.rect)
                     }
@@ -125,22 +134,22 @@ struct WelcomeView: View {
             rows {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("On a Mac")
-                    Text("In Conterm X, Settings › Machines › Open to my devices").font(.subheadline).foregroundStyle(.secondary)
+                    Text("In Conterm X, Settings › Machines › Open to my devices").font(.subheadline).foregroundStyle(Color.detail)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("On Linux")
-                    Text("cx tailscale on").font(.subheadline.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("cx tailscale on").font(.subheadline.monospaced()).foregroundStyle(Color.detail).textSelection(.enabled)
                 }
             }
         }
     }
 
-    private func note(_ s: String) -> some View { Text(s).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 16) }
+    private func note(_ s: String) -> some View { Text(s).font(.subheadline).foregroundStyle(Color.detail).multilineTextAlignment(.center).padding(.top, 16) }
 
     /// Without a title it is the name's page.
     private func page(_ title: LocalizedStringKey?, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
-            Group { if let title { Text(title).font(.largeTitle.bold()) } else { Color.clear.frame(width: 200, height: 1).accessibilityElement().accessibilityLabel("Conterm X") } }
+            Group { if let title { Text(title).font(.title.bold()) } else { Wordmark(height: 52, isLit: true).accessibilityElement().accessibilityLabel("Conterm X") } }
                 .accessibilityAddTraits(.isHeader).accessibilityFocused($titled)
                 .modifier(Entrance(order: title == nil ? 6 : 0, shown: shown))
             Text(text).foregroundStyle(.primary.opacity(0.78)).modifier(Entrance(order: title == nil ? 8 : 1, shown: shown))
@@ -152,16 +161,23 @@ struct WelcomeView: View {
     }
     private var turning: AnyTransition { still ? .opacity : .asymmetric(insertion: .init(.blurReplace(.downUp)), removal: .init(.blurReplace(.upUp))) }
 
-    private func rows(@ViewBuilder _ content: () -> some View) -> some View {
+    private func tip(_ symbol: String, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: Grid.gap) {
+            Image(systemName: symbol).foregroundStyle(Color.detail).frame(width: Grid.icon)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func rows(inset: Double = Grid.pad, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(spacing: 0) {
             Group(subviews: content()) { all in
                 ForEach(all) { row in
-                    row.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 11)
-                    if row.id != all.last?.id { Divider().padding(.leading, 18) }
+                    row.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.horizontal, Grid.pad).padding(.vertical, 10)
+                    if row.id != all.last?.id { Divider().padding(.leading, inset) }
                 }
             }
         }
-        .glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
+        .modifier(Card())
         .padding(.top, 24)
         .transition(turning)
     }
@@ -180,7 +196,7 @@ struct WelcomeView: View {
             }
             .controlSize(.large)
         }
-        .padding(.horizontal, 16).padding(.top, 4)
+        .padding(.horizontal, Grid.margin).padding(.top, 4)
     }
 
     /// One button all the way, that changes what it says.
@@ -209,7 +225,7 @@ struct WelcomeView: View {
         }
     }
 
-    private var buttons: some View {
+    private func buttons(_ plan: WelcomePlan) -> some View {
         let main = main
         return VStack(spacing: 14) {
             GlassEffectContainer(spacing: 6) {
@@ -225,6 +241,9 @@ struct WelcomeView: View {
                         Button(action: second.1) { Text(second.0).font(.body.weight(.medium)).contentTransition(.interpolate).frame(maxWidth: .infinity).frame(height: 52).contentShape(.capsule) }
                             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).glassEffectID("second", in: glass)
                             .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    } else if !plan.isWide {
+                        // Keeps the main button where it is on every page.
+                        Color.clear.frame(height: 52)
                     }
                 }
             }
@@ -235,7 +254,7 @@ struct WelcomeView: View {
             }
             .accessibilityElement().accessibilityLabel("Page \(model.page.rawValue + 1) of \(Welcome.Page.allCases.count)")
         }
-        .frame(maxWidth: 420).padding(.horizontal, 24).padding(.bottom, 12)
+        .modifier(OverHome(gap: 12))
         .modifier(Entrance(order: 11, shown: shown))
         .animation(spring, value: tailnet.phase)
     }
@@ -289,5 +308,5 @@ struct TailscaleMark: View {
 struct TailscaleTitle: View {
     let text: LocalizedStringKey
     init(_ text: LocalizedStringKey = "Tailscale") { self.text = text }
-    var body: some View { HStack(spacing: 6) { TailscaleMark(size: 14); Text(text) } }
+    var body: some View { HStack(spacing: 6) { TailscaleMark(size: 14); Text(text) }.modifier(Headed()) }
 }

@@ -44,7 +44,9 @@ struct TailscaleSignIn: View {
     var titled = false
     @ViewBuilder private var title: some View { if titled { TailscaleTitle() } }
 
-    var body: some View {
+    var body: some View { sections.listRowBackground(RowFill()) }
+
+    @ViewBuilder private var sections: some View {
         switch tailnet.phase {
         case .running: EmptyView()
         case .off, .expired:
@@ -70,21 +72,21 @@ struct TailscaleSignIn: View {
             } header: { title } footer: { if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
         case .waiting:
             Section {
-                if tailnet.pageClosed { TailscaleRow(symbol: "person.crop.circle", tint: .secondary, title: "Not signed in yet", detail: "The page was closed before it was done.") }
+                if tailnet.pageClosed { TailscaleRow(symbol: "person.crop.circle", tint: Color.detail, title: "Not signed in yet", detail: "The page was closed before it was done.") }
                 else { waiting("Waiting for you to sign in") }
                 Button("Open the Page Again") { tailnet.showAgain() }
                 cancel
             } header: { title } footer: { if let p = tailnet.problem { Text(p) } else if tailnet.offline { Text("This device is offline. It goes on when the network is back.") } }
         case .approval:
             Section {
-                TailscaleRow(symbol: "hourglass", tint: .secondary, title: "Waiting for approval", detail: "Someone who manages your tailnet has to let this device in. It connects by itself then.")
+                TailscaleRow(symbol: "hourglass", tint: Color.detail, title: "Waiting for approval", detail: "Someone who manages your tailnet has to let this device in. It connects by itself then.")
                 SignOutButton(tailnet: tailnet)
             } header: { title }
         }
     }
 
     private func waiting(_ what: LocalizedStringKey) -> some View {
-        HStack(spacing: 12) { DotMark(size: 24, form: .connecting).frame(width: 28); Text(what) }
+        Entry(title: Text(what)) { DotMark(size: 26, form: .connecting) } tail: {}
     }
     private var cancel: some View { Button("Cancel", role: .cancel) { Task { await tailnet.cancel() } } }
 }
@@ -93,13 +95,7 @@ struct TailscaleRow: View {
     let symbol: String, tint: Color
     let title: LocalizedStringKey, detail: LocalizedStringKey
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(tint).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
+        Entry(title: Text(title), detail: Text(detail)) { Image(systemName: symbol).foregroundStyle(tint) } tail: {}
     }
 }
 
@@ -130,6 +126,7 @@ struct TailscaleSettings: View {
                 }
                 SignOutButton(tailnet: tailnet)
             } header: { TailscaleTitle() }
+            .listRowBackground(RowFill())
         } else { TailscaleSignIn(tailnet: tailnet, titled: true) }
     }
 }

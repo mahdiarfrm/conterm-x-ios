@@ -29,16 +29,20 @@ struct Said {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     static func age(_ s: Double) -> String {
-        s < 60 ? String(localized: "now") : Duration.seconds(s).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
+        Duration.seconds(s).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
     }
 }
 
 private struct Age: View {
     let since: Double?
+    /// Follows something on its line.
+    var leads = false
     var body: some View {
         if let since {
             TimelineView(.everyMinute) { now in
-                Text(Said.age(now.date.timeIntervalSince1970 - since)).contentTransition(.numericText())
+                let age = now.date.timeIntervalSince1970 - since
+                // The first minute goes without saying.
+                Text(age < 60 ? "" : (leads ? "· " : "") + Said.age(age)).contentTransition(.numericText())
             }
             .font(.footnote.monospacedDigit()).foregroundStyle(Color.detail)
         }
@@ -76,8 +80,8 @@ struct HeroCard: View {
         HStack(spacing: Grid.pad) {
             VStack(alignment: .leading, spacing: Grid.line) {
                 HStack(spacing: 5) {
-                    if let tool = said.item.session.agent?.tool { Text("\(tool) ·").font(.footnote.weight(.semibold)).foregroundStyle(Color.detail) }
-                    Age(since: said.changed)
+                    if let tool = said.item.session.agent?.tool { Text(tool).font(.footnote.weight(.semibold)).foregroundStyle(Color.detail) }
+                    Age(since: said.changed, leads: true)
                 }
                 Text(said.name).font(.title2.weight(.semibold)).foregroundStyle(Color.text)
                 if let p = said.place { Text(p).font(.subheadline).foregroundStyle(Color.detail) }

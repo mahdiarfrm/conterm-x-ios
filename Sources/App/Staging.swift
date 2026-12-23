@@ -42,11 +42,16 @@ enum Staging {
                         // Sheets are windows of their own, which don't enlarge.
                         switch ProcessInfo.processInfo.environment["CX_STAGE_PAGE"] {
                         case "machines": MachinesView(fleet: .shared)
+                        case "add": MachineEditor(machine: nil, fleet: .shared)
                         case "settings": SettingsView()
                         default: EmptyView()
                         }
                     }
-                    .tint(.primary).safeAreaPadding(.top, 40).frame(width: g.size.width / Self.zoom, height: g.size.height / Self.zoom).scaleEffect(Self.zoom, anchor: .topLeading)
+                    .tint(.primary)
+                    // Those of an iPhone 16 Pro, or of an iPad.
+                    .safeAreaPadding(ProcessInfo.processInfo.environment["CX_STAGE_WIDE"] != nil ? .init(top: 0, leading: 62, bottom: 20, trailing: 62)
+                        : g.size.width < g.size.height ? .init(top: 62, leading: 0, bottom: 34, trailing: 0) : .init(top: 32, leading: 0, bottom: 20, trailing: 0))
+                    .frame(width: g.size.width / Self.zoom, height: g.size.height / Self.zoom).scaleEffect(Self.zoom, anchor: .topLeading)
                 }
                 .ignoresSafeArea()
             }
@@ -110,12 +115,31 @@ enum Staging {
             pane.type(part.element)
         }
     }
+    /// CX_STAGE_FLOW=2:open,4:pull*12,5:let does steps by themselves, for
+    /// films: seconds since the start, a step, and how often, once a frame.
+    static func steps() -> AsyncStream<String> {
+        let plan: [(at: Double, step: String)] = (ProcessInfo.processInfo.environment["CX_STAGE_FLOW"] ?? "").split(separator: ",").flatMap { part -> [(at: Double, step: String)] in
+            let p = part.split(separator: ":"), what = p[1].split(separator: "*"), times = what.count > 1 ? Int(what[1])! : 1
+            return (0..<times).map { (Double(p[0])! + Double($0) / 60, String(what[0])) }
+        }
+        return AsyncStream { c in
+            let t = Task {
+                for s in plan {
+                    let left = s.at - Date.now.timeIntervalSince(started)
+                    if left > 0 { try? await Task.sleep(for: .seconds(left)) } else if left < -0.5 { continue }
+                    c.yield(s.step)
+                }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
+    }
+    private static let started = Date.now
     static func apply(_ fleet: Fleet, open: (SessionRef) -> Void) async {
         let env = ProcessInfo.processInfo.environment
         strips()
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             let phone = env["CX_STAGE_PHONE"] == "1"
-            let size = phone ? CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)
+            let size = phone ? env["CX_STAGE_WIDE"] != nil ? CGSize(width: 874, height: 402) : CGSize(width: 402, height: 874) : CGSize(width: 1180, height: 820)
             let z = Zoomed.zoom, shown = CGSize(width: size.width * z, height: size.height * z)
             scene.sizeRestrictions?.minimumSize = shown
             scene.sizeRestrictions?.maximumSize = shown
