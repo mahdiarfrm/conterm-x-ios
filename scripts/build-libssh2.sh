@@ -77,10 +77,13 @@ build_openssl() { # slice configure-target min-version-flag
         # then rejects both slices as the same identifier.
         ./Configure "$target" \
             no-shared no-async no-tests no-docs no-legacy \
-            --prefix="$prefix" \
+            --prefix=/opt/openssl \
             "${minflag}=${IOS_MIN}" -O2
         make -j4 build_libs
-        make install_dev
+        # OpenSSL compiles its prefix in, so a path of this Mac stays out of it.
+        make install_dev DESTDIR="$PWD/stage"
+        rm -rf "$prefix"
+        mv stage/opt/openssl "$prefix"
     ) > "$WORK/openssl-$slice.log" 2>&1 || {
         echo "ERROR: openssl/$slice failed — see $WORK/openssl-$slice.log" >&2
         tail -30 "$WORK/openssl-$slice.log" >&2
@@ -110,7 +113,7 @@ build_libssh2() { # slice sdk arch cmake-sysroot
         "$src/configure" --host=aarch64-apple-darwin --prefix="$prefix" \
             --with-crypto=openssl --with-libssl-prefix="$ssl" --without-libz \
             --disable-shared --enable-static --disable-examples-build --disable-tests \
-            CC="$(xcrun -f clang) -target $triple -isysroot $sysroot" CFLAGS="-O2"
+            CC="$(xcrun -f clang) -target $triple -isysroot $sysroot" CFLAGS="-O2 -ffile-prefix-map=$src=libssh2"
         make -j4 -C src
         make -C src install
         mkdir -p "$prefix/include" && cp "$src"/include/*.h "$prefix/include/"
