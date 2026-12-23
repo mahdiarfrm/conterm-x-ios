@@ -57,9 +57,8 @@ struct SessionRow: View {
     let said: Said
 
     var body: some View {
-        HStack(alignment: .top, spacing: Grid.gap) {
-            // As high as the title, which it belongs to.
-            PaneMark(info: said.first).foregroundStyle(Color.text).frame(height: 20)
+        HStack(spacing: Grid.gap) {
+            PaneMark(info: said.first).foregroundStyle(Color.text)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
