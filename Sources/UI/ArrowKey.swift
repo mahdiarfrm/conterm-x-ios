@@ -30,7 +30,7 @@ struct ArrowKey: View {
     }
 
     var body: some View {
-        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.callout.weight(.medium))
+        Image(systemName: "dpad").font(.title3.weight(.medium))
             .offset(x: (side?.way.width ?? 0) * 4, y: (side?.way.height ?? 0) * 4)
             .animation(.spring(duration: 0.2, bounce: 0.3), value: side)
             .frame(width: 46, height: 46).contentShape(.circle)

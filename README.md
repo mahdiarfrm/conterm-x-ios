@@ -21,14 +21,15 @@ from source. Requires iOS or iPadOS 26 or later.
   the top; a session with several terminals opens at the one you tap.
 - **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits
   side by side on iPad. Open, split, rename and close from the pill at the top.
-  With the keyboard closed, a session's terminals are in the bar at the bottom,
-  and **All Terminals** shows what is on each; tapped, one grows out of its picture.
+  On iPhone a session's terminals are in a pill above the keys, beside a new tab
+  and **All Terminals**, which shows what is on each; tapped, one grows out of its
+  picture.
 - **Touch.** Drag to scroll, also in full-screen programs that use the mouse.
   Tap in a shell's command line or an agent's input to put the cursor there, or
   hold the space bar and slide. Press and hold to select text.
-- **Keys.** A row above the keyboard with esc, tab, shift, control, option,
-  command, and the four arrows as one key to push in a direction. Command works
-  as on a Mac: ⌘C, ⌘V, ⌘K, ⌘T, ⌘D, ⌘W. Hardware keyboards work too.
+- **Keys.** A row of three pills: command and a new message; escape, control, tab,
+  shift, option and more, which scroll; and the four arrows as one key to push in
+  a direction, beside the keyboard's own. Command works as on a Mac: ⌘C, ⌘V, ⌘K, ⌘T, ⌘D, ⌘W. Hardware keyboards work too.
 - **Messages.** Write a longer text with autocorrection and dictation, and send
   it to the terminal in one piece.
 - **Photos and files.** They are copied to `~/.cache/conterm-x/uploads` on the

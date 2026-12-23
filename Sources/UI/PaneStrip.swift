@@ -41,47 +41,40 @@ struct Working: View {
 /// between tabs.
 struct PaneStrip: View {
     let session: SessionModel
-    let overview: () -> Void
+    static let height: CGFloat = 38
     @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var space
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: overview) { Image(systemName: "square.grid.2x2").font(.callout.weight(.medium)).frame(width: 46, height: 46).contentShape(.rect) }
-                .accessibilityLabel("All Terminals")
-            line
+        ViewThatFits(in: .horizontal) {
+            items
             ScrollViewReader { scroll in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 2) {
-                        ForEach(session.tabs) { tab in
-                            if tab.id != session.tabs.first?.id { line }
-                            ForEach(tab.tree.panes, id: \.self) { p in item(p, in: tab).id(p) }
-                        }
+                ScrollView(.horizontal) { items }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: session.pane, initial: true) { was, now in
+                        withAnimation(was == now || still ? nil : .snappy) { scroll.scrollTo(now, anchor: .center) }
                     }
-                    .padding(.horizontal, 5)
-                }
-                .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-                .onChange(of: session.pane, initial: true) { was, now in
-                    withAnimation(was == now || still ? nil : .snappy) { scroll.scrollTo(now, anchor: .center) }
-                }
             }
         }
-        .buttonStyle(KeyStyle())
     }
 
-    private var line: some View { Capsule().fill(.primary.opacity(0.2)).frame(width: 1, height: 18) }
+    private var items: some View {
+        HStack(spacing: 0) {
+            ForEach(session.tabs) { tab in
+                if tab.id != session.tabs.first?.id { Capsule().fill(.primary.opacity(0.2)).frame(width: 1, height: 16).padding(.horizontal, 3) }
+                ForEach(tab.tree.panes, id: \.self) { p in item(p, in: tab).id(p) }
+            }
+        }
+    }
 
     private func item(_ p: String, in tab: SessionTab) -> some View {
-        let here = p == session.pane, title = session.title(of: p, in: tab)
+        let here = p == session.pane
         return Button { withAnimation(still ? nil : .snappy) { session.pane = p } } label: {
-            HStack(spacing: 6) {
-                PaneMark(info: session.machine.panes[p])
-                if here { Text(title).font(.footnote.weight(.semibold)).lineLimit(1).frame(maxWidth: 130).fixedSize() }
-            }
-            .padding(.leading, 4).padding(.trailing, here ? 11 : 4)
-            .frame(height: 36)
-            .background { if here { Capsule().fill(.primary.opacity(0.14)) } }
-            .frame(minWidth: 40, minHeight: 46).contentShape(.rect)
+            PaneMark(info: session.machine.panes[p])
+                .frame(width: 44, height: Self.height)
+                .background { if here { Capsule().fill(Color.primary.opacity(0.18)).padding(.vertical, 4).matchedGeometryEffect(id: "here", in: space) } }
+                .contentShape(.rect)
         }
-        .accessibilityLabel(title).accessibilityAddTraits(here ? .isSelected : [])
+        .accessibilityLabel(session.title(of: p, in: tab)).accessibilityAddTraits(here ? .isSelected : [])
     }
 }

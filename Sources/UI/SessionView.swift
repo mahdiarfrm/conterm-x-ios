@@ -181,7 +181,7 @@ struct SessionView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                KeyRow(pane: model.model(pane), session: model) { showAll(true) }
+                KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab)
             }
             .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
