@@ -7,8 +7,8 @@ leave the app. It is derived from
 [conterm-ios](https://github.com/mahdiarfrm/conterm-ios) and draws with
 [libghostty](https://ghostty.org), the core of Ghostty.
 
-There is no App Store release; [build it](#build) from source. Requires iOS or
-iPadOS 26 or later.
+It isn't in the App Store: [sideload the IPA](#install) or [build it](#build)
+from source. Requires iOS or iPadOS 26 or later.
 
 | | | | |
 |---|---|---|---|
@@ -52,6 +52,15 @@ and as wide as on the narrowest. Typing in it on the computer, or leaving it on
 the phone, gives it back its height there.
 
 <img src="docs/assets/ipad-terminal.png" alt="Sessions beside a terminal on iPad">
+
+## Install
+
+Each [release](https://github.com/mahdiarfrm/conterm-x-ios/releases) has an
+unsigned `ContermX-unsigned.ipa`. To sideload it, sign it with your own Apple
+account in a tool such as [Sideloadly](https://sideloadly.io) or
+[AltStore](https://altstore.io). Keep its app extension when the tool asks:
+without it there is no Live Activity. Apps signed with a free account stop
+opening after seven days and have to be signed again.
 
 ## Connect a computer
 
