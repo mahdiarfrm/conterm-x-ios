@@ -18,7 +18,7 @@ final class FakeTailnet: @unchecked Sendable {
     var hostname = ""
 
     static func peer(_ name: String, _ address: String, user: Int = 7, os: String = "linux", online: Bool = true, tags: [String] = []) -> Object {
-        ["name": name, "dnsName": "\(name).test.lan", "addresses": [address], "os": os, "online": online, "user": user, "login": "me@test", "tags": tags]
+        ["name": name, "dnsName": "\(name).test.lan", "addresses": [address], "os": os, "online": online, "user": user, "login": "you@example.com", "tags": tags]
     }
     var core: TailnetCore { .init(start: { self.start($0, $1, $2) }, connect: { self.connect() }, stop: { self.stop() }) }
     private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
