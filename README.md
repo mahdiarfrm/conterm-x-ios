@@ -22,7 +22,10 @@ iPadOS 26 or later.
 - **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits
   side by side on iPad. Open, split, rename and close from the pill at the top.
   With the keyboard closed, a session's terminals are in the bar at the bottom,
-  and **All Terminals** shows what is on each.
+  and **All Terminals** shows what is on each; tapped, one grows out of its picture.
+- **Touch.** Drag to scroll, also in full-screen programs that use the mouse.
+  Tap in a shell's command line or an agent's input to put the cursor there, or
+  hold the space bar and slide. Press and hold to select text.
 - **Keys.** A row above the keyboard with esc, tab, shift, control, option,
   command, and the four arrows as one key to push in a direction. Command works
   as on a Mac: ⌘C, ⌘V, ⌘K, ⌘T, ⌘D, ⌘W. Hardware keyboards work too.
@@ -34,10 +37,16 @@ iPadOS 26 or later.
   the device you typed on last offers it. It is downloaded when you tap, shown,
   and can be saved to Photos or Files. The app has to be open. Web addresses open
   in the browser.
+- **Agents at work.** A sphere turns in the title of a terminal while its agent works.
+- **Notifications and a Live Activity** when an agent is done or waits for you,
+  on the Lock Screen and in the Dynamic Island. iOS stops the app about half a
+  minute after you leave it and later lets it look only now and then; the Live
+  Activity then says when it last did. Both can be turned off in Settings.
 - **Light and dark**, with the text size of your choice.
 
-A pane takes the size of its smallest viewer. Leaving it on the phone gives it
-back its size on the computer.
+A pane has one size on all devices that show it: as high as on the one in use,
+and as wide as on the narrowest. Typing in it on the computer, or leaving it on
+the phone, gives it back its height there.
 
 <img src="docs/assets/ipad-terminal.png" alt="Sessions beside a terminal on iPad">
 
@@ -51,8 +60,8 @@ over Tailscale** in Settings → Machines, or run `cx tailscale on`. Your open
 computers then show up in the app. If the Tailscale app is already connected on
 the device, a machine can also be added by its name.
 
-`cx tailscale qr` on the computer shows a code; **Scan a Code** under Machines
-fills in the machine from it. The code holds a name and an address, no password.
+`cx tailscale qr` on the computer shows a code; **Scan a Code**, at the
+first launch or under Machines, adds the machine from it. The code holds a name and an address, no password.
 
 **SSH** takes a host, a user, and a password or key, which stay in the Keychain.
 It can go through the built-in Tailscale as well.
