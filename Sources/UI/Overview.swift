@@ -71,6 +71,7 @@ struct Overview: View {
                                 let here = p.ref == session.ref && c.id == session.pane
                                 Button { pick(p.ref, c.id) } label: { PaneCard(machine: m, cell: c, isHere: here, frames: frames) }
                                     .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : []).id(c.id)
+                                    .contextMenu { Button("Copy Tab Link", systemImage: "link") { UIPasteboard.general.string = m.link(to: p.ref.session, pane: c.id) } }
                             }
                         }
                         .padding(.top, 10)

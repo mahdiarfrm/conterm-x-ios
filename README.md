@@ -26,7 +26,7 @@ from source. Requires iOS or iPadOS 26 or later.
   its picture.
 - **Groups and folders.** Terminals are in the order and the tab groups they have
   in the Mac app, each with the folder it is in. The names of groups need
-  Conterm X 0.8 or later on the Mac.
+  Conterm X 0.9 or later on the Mac.
 - **Touch.** Drag to scroll, also in full-screen programs that use the mouse.
   Tap in a shell's command line or an agent's input to put the cursor there, or
   hold the space bar and slide. Press and hold to select text.

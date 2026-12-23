@@ -199,6 +199,7 @@ struct SessionView: View {
               right: { problems.run { try await model.split(.horizontal) } },
               down: { problems.run { try await model.split(.vertical) } },
               photos: { pickingPhotos = true }, files: { pickingFiles = true }, browse: { browsing = true },
+              link: { if let p = model.pane { UIPasteboard.general.string = machine.link(to: model.ref.session, pane: p) } },
               close: { closing = model.pane }, rename: { name = model.name; renaming = true })
     }
 
