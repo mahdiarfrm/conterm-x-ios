@@ -1,4 +1,4 @@
-// Copied from conterm-x, Sources/CxCore/Protocol.swift at ec2b786. Change it
+// Copied from conterm-x, Sources/CxCore/Protocol.swift at c92d4e5. Change it
 // there and copy it again; the two must agree.
 
 import Foundation
@@ -63,6 +63,8 @@ public enum Cx {
                                                       node, login, logout,
                                                       // A pane's name; a page or file for whoever is looking.
                                                       label, browse,
+                                                      // Which groups a session's tabs are in.
+                                                      regroup,
                                                       // Devices that come in by a key of their own.
                                                       pair, devices,
                                                       // The connection becomes a CxStream.
@@ -108,6 +110,8 @@ public enum Cx {
         /// `attach`, `send`, `watch`: the phone or tablet that asks, by an ID it
         /// made up. Files for the user go to the one they typed on last.
         public var device: String?
+        /// `regroup`: the change, to the session `id`.
+        public var regroup: Regroup?
         public init(op: Op, id: String? = nil) { self.op = op; self.id = id }
     }
 
@@ -148,12 +152,29 @@ public enum Cx {
         }
     }
 
+    /// A change to the groups of a session's tabs that was made away from the
+    /// app: tabs go into a group, or out of theirs, or a group gets a new name.
+    public struct Regroup: Codable, Sendable, Equatable {
+        /// Given by the server.
+        public var id: String
+        /// A pane of each tab to move. Nil when the group is renamed.
+        public var panes: [String]?
+        /// A UUID; one nobody has used makes a new group. Nil takes the tabs out.
+        public var group: String?
+        public var name: String?
+        public init(panes: [String]? = nil, group: String?, name: String?) {
+            id = ""; self.panes = panes; self.group = group; self.name = name
+        }
+    }
+
     /// Sent to `watch` as things happen.
     public struct Event: Codable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case opened, exited, command, agent, placed, show, focus, renamed,
                  /// A page or file to open; a connection to a lent port.
-                 browse, connection
+                 browse, connection,
+                 /// A `regroup` for the app to apply.
+                 regrouped
             /// `command`: something the app is to do, by its name in `CxActions`.
             case act
             /// A pane printed something. At most one every two seconds for each
@@ -169,6 +190,7 @@ public enum Cx {
         public var command: String?
         public var exitCode: Int32?
         public var placement: Placement?
+        public var regroup: Regroup?
         public var label: String?
         public var text: String?
         /// `output`: `line`, `changed` and `title` of the pane. An older server
@@ -232,6 +254,11 @@ public enum Cx {
         /// Panes started from the command line that the layout doesn't have
         /// yet. The server's to keep: `put` can't change them.
         public var added: [Placement]?
+        /// Changes to the groups that the layout doesn't have yet, oldest first.
+        /// The server's to keep, like `added`.
+        public var regroups: [Regroup]?
+        /// With `put`: the IDs of the `regroups` that the layout now has.
+        public var settled: [String]?
         /// Filled in by the server when it answers.
         public var live: Int?
         public var attached: Int?
