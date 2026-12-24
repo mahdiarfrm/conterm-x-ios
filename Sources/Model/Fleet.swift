@@ -147,6 +147,48 @@ final class Fleet {
         }
     }
 
+    /// A session in the list, or those of its tabs that are in one group.
+    struct Part: Identifiable {
+        var item: Item, group: SessionTab.Group?, tabs: [SessionTab]
+        /// Whether these are all of its tabs.
+        var isWhole: Bool
+        var state: Group
+        var panes: [String] { isWhole && tabs.isEmpty ? item.session.panes : tabs.flatMap(\.tree.panes) }
+        var id: String { "\(item.machine) \(item.session.id) \(isWhole ? "" : group?.id ?? "-")" }
+    }
+    enum Heading: Hashable { case state(Group), tabs(machine: UUID, id: String, name: String) }
+
+    /// Who waits comes first, wherever it is; then the tab groups of the Mac
+    /// app, and by its state what is in none.
+    func parts(on machine: UUID? = nil) -> [(Heading, [Part])] {
+        var by: [Heading: [Part]] = [:], order: [Heading] = [.state(.waiting)]
+        for m in machines where machine == nil || m.id == machine {
+            order += m.groups.map { .tabs(machine: m.id, id: $0.id, name: $0.name) }
+            let names = Dictionary(m.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            for s in m.sessions {
+                for p in Self.split(.init(machine: m.id, session: s), m.tabs[s.id] ?? [], { m.panes[$0]?.agent }) {
+                    let tabs = p.group.map { Heading.tabs(machine: m.id, id: $0.id, name: names[$0.id] ?? $0.name) }
+                    by[p.state == .waiting ? .state(.waiting) : tabs ?? .state(p.state), default: []].append(p)
+                }
+            }
+        }
+        order += [.state(.working), .state(.done), .state(.idle)]
+        return order.compactMap { h in
+            by[h].map { (h, $0.sorted { $0.state == $1.state ? $0.item.session.updated > $1.item.session.updated : $0.state.rawValue < $1.state.rawValue }) }
+        }
+    }
+
+    static func split(_ item: Item, _ tabs: [SessionTab], _ agent: (String) -> Cx.Agent?) -> [Part] {
+        var groups: [SessionTab.Group?] = []
+        for t in tabs where !groups.contains(where: { $0?.id == t.group?.id }) { groups.append(t.group) }
+        guard groups.count > 1 else { return [.init(item: item, group: groups.first ?? nil, tabs: tabs, isWhole: true, state: .init(item.session.agent))] }
+        return groups.map { g in
+            let its = tabs.filter { $0.group?.id == g?.id }
+            let state = its.flatMap(\.tree.panes).map { Group(agent($0)) }.min { $0.rawValue < $1.rawValue }
+            return .init(item: item, group: g, tabs: its, isWhole: false, state: state ?? .idle)
+        }
+    }
+
     static func grouped(_ items: [Item]) -> [(Group, [Item])] {
         let by = Dictionary(grouping: items) { Group($0.session.agent) }
         return Group.allCases.compactMap { g in by[g].map { (g, $0.sorted { $0.session.updated > $1.session.updated }) } }

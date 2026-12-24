@@ -10,8 +10,6 @@ struct RootView: View {
     #else
     @State private var splashing = true
     #endif
-    /// The splash lets the app through.
-    @State private var isIn = false
     /// From a code that the camera read.
     @State private var link: MachineLink?
     @State private var lost = Problems()
@@ -65,9 +63,11 @@ struct RootView: View {
                     if d.translation.width > 110 || d.predictedEndTranslation.width > 240 { selected = nil }
                     else { withAnimation(spring) { pulled = 0 } }
                 })
+            // Felt where letting go closes it.
+            .sensoryFeedback(.selection, trigger: pulled > 110) { _, _ in full }
             .accessibilityHidden(true)
     }
-    private var spring: Animation { still ? .easeInOut(duration: 0.25) : .spring(duration: 0.46, bounce: 0.12) }
+    private var spring: Animation { Motion.unless(still, Motion.grow) }
     private func open(_ ref: SessionRef) {
         guard opened?.ref != ref else { return withAnimation(spring) { full = true } }
         let card = rows.card
@@ -131,6 +131,7 @@ struct RootView: View {
             // Under the title of a terminal, or the switcher of the list.
             Offers(fleet: fleet).padding(.top, 60)
         }
+        .overlay { PaletteLayer(fleet: fleet, selected: $selected, rows: rows) }
         .hostKeyQuestion()
         .onOpenURL { u in
             if let (m, s) = LiveLink.read(u) { Watcher.shared.asked = .init(machine: m, session: s) }
@@ -147,8 +148,6 @@ struct RootView: View {
         .sheet(item: $pairing) { PairView(link: $0, fleet: fleet) }
         .sheet(item: $link) { MachineEditor(machine: nil, fleet: fleet, link: $0) }
         .scaleEffect(welcome == nil || still ? 1 : 0.92)
-        // It settles from larger: from smaller, its edges would be seen.
-        .scaleEffect(splashing && !isIn && !still ? 1.16 : 1)
         .accessibilityHidden(welcome != nil)
         .overlay {
             if let w = welcome {
@@ -157,7 +156,7 @@ struct RootView: View {
                     .transition(still ? .opacity : .scale(scale: 1.15).combined(with: .opacity))
             }
         }
-        .overlay { if splashing { Splash { withAnimation(Splash.through) { isIn = true } } done: { splashing = false } } }
+        .overlay { if splashing { Splash { splashing = false } } }
         .task {
             #if DEBUG
             if let w = Staging.welcome { welcome = await w(fleet); return }
@@ -167,8 +166,9 @@ struct RootView: View {
         }
         .onChange(of: phase, initial: true) { _, p in
             // A glance at another app is not leaving; the background is.
-            if p == .active { Watcher.shared.cameBack() } else if p == .background { Watcher.shared.left() }
+            if p == .active { Watcher.shared.cameBack(); Transfers.shared.cameBack() } else if p == .background { Watcher.shared.left(); Transfers.shared.left() }
         }
+        .onChange(of: fleet.reconnects) { Transfers.shared.cameBack() }
         .onChange(of: scheme, initial: true) { app.setScheme(dark: scheme == .dark) }
         #if DEBUG
         .task { await Staging.apply(fleet) { selected = $0 } }
@@ -257,7 +257,6 @@ struct HomeView: View {
     @State private var pull = 0.0
     @State private var room = 0.0
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var search = ""
     @State private var only: UUID?
     @State private var sheet: Sheet?
     @State private var renaming: Fleet.Item?
@@ -267,19 +266,14 @@ struct HomeView: View {
     @State private var replying: Reply?
     @State private var browsing: Fleet.Item?
     @State private var problems = Problems()
+    @State private var editor = GroupEditor()
+    /// A new session is on its way.
+    @State private var making = false
     @State private var tailnet = Tailnet.shared
 
     enum Sheet: Identifiable {
         case add, machines, settings
         var id: Self { self }
-    }
-
-    private var items: [Fleet.Item] {
-        let all = fleet.items(on: only)
-        guard !search.isEmpty else { return all }
-        return all.filter { i in
-            [fleet[i.machine]?.name(of: i.session) ?? "", i.session.name, i.session.cwd ?? "", fleet[i.machine]?.machine.name ?? ""].contains { $0.localizedCaseInsensitiveContains(search) }
-        }
     }
 
     var body: some View {
@@ -304,6 +298,7 @@ struct HomeView: View {
             .sheet(item: $browsing) { i in if let m = fleet[i.machine] { FileBrowser(machine: m, start: i.session.panes.lazy.compactMap { m.panes[$0]?.cwd }.first ?? i.session.cwd) } }
             .sheet(item: $replying) { ReplyView(name: $0.name, model: $0.model, pane: $0.id) }
             .shows(problems)
+            .names(editor)
             .sensoryFeedback(.warning, trigger: fleet.items().count { Fleet.Group($0.session.agent) == .waiting }) { $1 > $0 }
             .focusedSceneValue(\.list, .init(new: fleet.machines.first { $0.state == .ready }.map { m in { new(m) } },
                                              machines: { sheet = .machines }, settings: { sheet = .settings }))
@@ -323,11 +318,13 @@ struct HomeView: View {
     /// One after the other, headers and notices too: a list moves them to
     /// their new places by itself.
     private enum Line: Identifiable {
-        case offline, tailnet, notice(MachineModel), header(Fleet.Group), row(Fleet.Item, isFirst: Bool, isLast: Bool), nothing
+        case offline, tailnet, notice(MachineModel), header(Fleet.Heading), row(Fleet.Part, inGroup: Bool, isFirst: Bool, isLast: Bool), nothing
         var id: AnyHashable {
             switch self {
             case .offline: "offline"; case .tailnet: "tailnet"; case .nothing: "nothing"
-            case .notice(let m): m.id; case .header(let g): g; case .row(let i, _, _): i.ref
+            case .notice(let m): m.id; case .row(let p, _, _, _): p.id
+            // Its name can change while it stays the same one.
+            case .header(.tabs(let m, let id, _)): "\(m) \(id)"; case .header(let h): h
             }
         }
     }
@@ -336,19 +333,21 @@ struct HomeView: View {
         if tailnet.phase == .expired || tailnet.phase == .approval { all.append(.tailnet) }
         let away = fleet.machines.filter { (only == nil || $0.id == only) && $0.state != .ready }
         if tailnet.offline { all.append(.offline) } else { all += away.map(Line.notice) }
-        let groups = Fleet.grouped(items)
-        for (g, items) in groups {
-            all.append(.header(g))
-            for (n, i) in items.enumerated() { all.append(.row(i, isFirst: n == 0, isLast: n == items.count - 1)) }
+        let groups = fleet.parts(on: only)
+        for (h, parts) in groups {
+            all.append(.header(h))
+            let inGroup = if case .tabs = h { true } else { false }
+            for (n, p) in parts.enumerated() { all.append(.row(p, inGroup: inGroup, isFirst: n == 0, isLast: n == parts.count - 1)) }
         }
-        if groups.isEmpty, !search.isEmpty || (away.isEmpty && !tailnet.offline) { all.append(.nothing) }
+        if groups.isEmpty, away.isEmpty, !tailnet.offline { all.append(.nothing) }
         return all
     }
 
     private var list: some View {
         ZStack {
             Ground()
-            if fleet.machines.isEmpty { first } else { sessions }
+            Group { if fleet.machines.isEmpty { first.transition(.opacity) } else { sessions.transition(.opacity) } }
+                .moves(with: fleet.machines.isEmpty)
             #if DEBUG
             if ProcessInfo.processInfo.environment["CX_STAGE_GRID"] != nil { Staging.GridLines() }
             #endif
@@ -381,7 +380,7 @@ struct HomeView: View {
         .onGeometryChange(for: Double.self) { $0.size.width } action: { room = $0 }
         .scrollContentBackground(.hidden).scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .all)
-        .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.18), value: lines.map(\.id))
+        .animation(Motion.unless(still), value: lines.map(\.id))
         .refreshable {
             fleet.machines.forEach { $0.state == .ready ? $0.refresh() : $0.retry() }
             try? await Task.sleep(for: .seconds(0.8))
@@ -392,7 +391,7 @@ struct HomeView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { bar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HomePill(fleet: fleet, only: only, search: $search, new: new, machines: { sheet = .machines })
+            HomePill(fleet: fleet, only: only, isMaking: making, new: new, settings: { sheet = .settings })
         }
         // The X takes the place of the system's spinner.
         .onAppear { UIRefreshControl.appearance().tintColor = .clear }
@@ -400,10 +399,17 @@ struct HomeView: View {
 
     @ViewBuilder private func show(_ line: Line) -> some View {
         switch line {
-        case .header(let g):
-            Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
+        case .header(let h):
+            Group {
+                switch h {
+                case .state(let g): Text(g.title)
+                case .tabs(let m, let id, let name):
+                    if let m = fleet[m] { GroupHeading(group: .init(id: id, name: name), machine: m, editor: editor).frame(height: 18) }
+                }
+            }
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
-        case .row(let i, let isFirst, let isLast): row(i, isFirst, isLast)
+        case .row(let p, let inGroup, let isFirst, let isLast): row(p, inGroup, isFirst, isLast)
         case .notice(let m): MachineNotice(model: m).padding(.top, 12)
         case .offline: Notice("You’re Offline", detail: "Sessions come back with the network.") { Image(systemName: "wifi.slash") }.padding(.top, 12)
         case .tailnet: TailnetNotice(tailnet: tailnet).padding(.top, 12)
@@ -413,10 +419,10 @@ struct HomeView: View {
 
     private var nothing: some View {
         VStack(spacing: 24) {
-            Emblem(symbol: search.isEmpty ? "terminal" : "magnifyingglass")
+            Emblem(symbol: "terminal")
             VStack(spacing: 8) {
-                Text(search.isEmpty ? "Nothing Running" : "No Matches").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
-                Text(search.isEmpty ? "Start a session, and it stays when you leave." : "No session is called that.").font(.subheadline).foregroundStyle(Color.detail)
+                Text("Nothing Running").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
+                Text("Start a session, and it stays when you leave.").font(.subheadline).foregroundStyle(Color.detail)
             }
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 96)
@@ -425,9 +431,8 @@ struct HomeView: View {
     /// Stays while the list scrolls.
     private var bar: some View {
         HStack(spacing: 8) {
-            MachineStrip(fleet: fleet, only: $only)
-            Button { sheet = .settings } label: { RoundFace(symbol: "gear", font: .title2) }
-                .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Settings")
+            MachineStrip(fleet: fleet, only: $only) { sheet = .machines }
+            TransfersButton()
             if let hide {
                 Button(action: hide) { RoundFace(symbol: "sidebar.left") }
                     .buttonStyle(Pressed(depth: 0.9)).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Hide Sidebar")
@@ -451,12 +456,18 @@ struct HomeView: View {
         .frame(maxWidth: 420).padding(.horizontal, Grid.margin)
     }
 
-    private func said(_ i: Fleet.Item) -> Said { .init(item: i, model: fleet[i.machine], showsMachine: fleet.machines.count > 1 && only == nil) }
+    private func said(_ p: Fleet.Part, _ inGroup: Bool) -> Said {
+        .init(item: p.item, model: fleet[p.item.machine], showsMachine: fleet.machines.count > 1 && only == nil, part: p, showsGroup: !inGroup)
+    }
 
-    private func row(_ item: Fleet.Item, _ isFirst: Bool, _ isLast: Bool) -> some View {
-        let waits = Fleet.Group(item.session.agent) == .waiting, said = said(item)
+    private func row(_ part: Fleet.Part, _ inGroup: Bool, _ isFirst: Bool, _ isLast: Bool) -> some View {
+        let item = part.item, waits = part.state == .waiting, said = said(part, inGroup)
         return VStack(alignment: .leading, spacing: 0) {
-            Button { selected = item.ref } label: { SessionRow(said: said) }.buttonStyle(Pressed())
+            Button {
+                // Part of a session opens at its own terminal.
+                if !part.isWhole, let p = said.first?.id { fleet[item.machine]?.go(to: p, in: item.session.id) }
+                selected = item.ref
+            } label: { SessionRow(said: said) }.buttonStyle(Pressed())
                 .accessibilityAddTraits(selected == item.ref ? .isSelected : [])
             if !said.others.isEmpty {
                 TerminalChips(panes: said.others) { p in
@@ -491,7 +502,8 @@ struct HomeView: View {
                 Button("Browse Files", systemImage: "folder") { browsing = item }
                 Button("Rename", systemImage: "pencil") { rename(item) }
                 if let m = fleet[item.machine] {
-                    Button("Copy Session Link", systemImage: "link") { UIPasteboard.general.string = m.link(to: item.session.id) }
+                    if part.tabs.count == 1, let t = part.tabs.first { GroupMenu(pane: t.id, group: t.group, session: item.session.id, machine: m, editor: editor) }
+                    Button("Copy Session Link", systemImage: "link") { copy(m.link(to: item.session.id)) }
                 }
                 Button("End Session", systemImage: "xmark", role: .destructive) { ending = item }
             } preview: {
@@ -509,7 +521,10 @@ struct HomeView: View {
     private func rename(_ i: Fleet.Item) { name = i.session.label ?? ""; renaming = i }
 
     private func new(_ m: MachineModel) {
+        guard !making else { return }
+        making = true
         problems.run {
+            defer { making = false }
             let id = try await m.newSession(named: nil)
             let ref = SessionRef(machine: m.id, session: id)
             rows?.isNew = ref

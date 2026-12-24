@@ -48,7 +48,7 @@ struct SessionTab: Identifiable, Equatable, Sendable {
     /// The user named it, so what runs in it doesn't.
     var named: Bool
     var tree: PaneTree
-    /// The group it is in on the Mac.
+    /// The group it is in, the same one on every device.
     var group: Group?
     struct Group: Equatable, Sendable, Decodable { var id, name: String }
     /// By its first pane: tabs have no ID of their own in the record.
@@ -57,8 +57,9 @@ struct SessionTab: Identifiable, Equatable, Sendable {
 
 /// Tabs that follow each other in one group, or in none.
 struct TabSection: Identifiable, Equatable, Sendable {
-    var name: String?
+    var group: SessionTab.Group?
     var tabs: [SessionTab]
+    var name: String? { group?.name }
     var id: String { tabs[0].id }
 }
 
@@ -93,7 +94,7 @@ enum SessionLayout {
     /// none but is saved comes back when it is opened, so it is in there too.
     static func tabs(_ s: Cx.SessionInfo, live: Set<String>) -> [SessionTab] {
         let window = s.layout.flatMap { try? JSONDecoder().decode(Window.self, from: $0) }
-        let groups = window?.groups ?? []
+        var groups = window?.groups ?? []
         var tabs = (window?.tabs ?? []).compactMap { t in
             t.tree?.tree?.keeping(live).map { SessionTab(title: t.title, named: t.customTitle ?? false, tree: $0, group: groups.first { $0.id == t.groupID }) }
         }
@@ -110,13 +111,25 @@ enum SessionLayout {
             placed.insert(id)
             tabs.append(.init(title: s.title, named: false, tree: .pane(id)))
         }
+        // Changed on some device since the app last wrote the layout.
+        for r in s.regroups ?? [] {
+            if let id = r.group, let name = r.name {
+                if let i = groups.firstIndex(where: { $0.id == id }) { if r.panes == nil { groups[i].name = name } }
+                else if r.panes != nil { groups.append(.init(id: id, name: name)) }
+            }
+            for i in tabs.indices {
+                if let panes = r.panes {
+                    if tabs[i].tree.panes.contains(where: panes.contains) { tabs[i].group = groups.first { $0.id == r.group } }
+                } else if tabs[i].group?.id == r.group, let name = r.name { tabs[i].group?.name = name }
+            }
+        }
         return tabs.filter { $0.group == nil } + groups.flatMap { g in tabs.filter { $0.group?.id == g.id } }
     }
 
     static func sections(_ tabs: [SessionTab]) -> [TabSection] {
         var all: [TabSection] = []
         for (i, t) in tabs.enumerated() {
-            if i > 0, tabs[i - 1].group?.id == t.group?.id { all[all.count - 1].tabs.append(t) } else { all.append(.init(name: t.group?.name, tabs: [t])) }
+            if i > 0, tabs[i - 1].group?.id == t.group?.id { all[all.count - 1].tabs.append(t) } else { all.append(.init(group: t.group, tabs: [t])) }
         }
         return all
     }

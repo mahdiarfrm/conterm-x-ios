@@ -41,6 +41,8 @@ enum Grid {
 }
 
 extension Color {
+    /// The tint of a large sheet of glass over a terminal.
+    static let frost = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.34, alpha: 0.28) : .init(white: 1, alpha: 0.4) })
     /// Second to the text beside it, and still 4.5:1 or more on a card. Not a
     /// system label: those fade in a sidebar whose window isn't in front.
     static let detail = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.67, alpha: 1) : .init(white: 0.36, alpha: 1) })
@@ -109,6 +111,7 @@ struct CardRow: ViewModifier {
                 if !isLast { Rectangle().fill(Color.text.opacity(0.1)).frame(height: 0.5).padding(.leading, Grid.pad + Grid.icon + Grid.gap) }
             }
             .contentShape(shape)
+            .moves(Motion.quick, with: isSelected)
     }
 }
 
@@ -162,11 +165,12 @@ struct Entry<Icon: View, Tail: View>: View {
 /// Gives way under the finger and springs back.
 struct Pressed: ButtonStyle {
     var depth = 0.97
+    @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? depth : 1)
+            .scaleEffect(configuration.isPressed && !still ? depth : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.spring(duration: 0.3, bounce: 0.4), value: configuration.isPressed)
+            .animation(Motion.unless(still, Motion.pop), value: configuration.isPressed)
             .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: configuration.isPressed) { $1 }
     }
 }
@@ -179,7 +183,8 @@ struct Arriving: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(here ? 1 : 0).offset(y: here || still ? 0 : 22).scaleEffect(here || still ? 1 : 0.96)
-            .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.22).delay(still ? 0 : 0.035 * Double(min(order, 10)))) { here = true } }
+            // One further down is scrolled to, and nobody waits for it then.
+            .onAppear { withAnimation(Motion.unless(still).delay(still || order > 10 ? 0 : 0.03 * Double(order))) { here = true } }
     }
 }
 
@@ -200,15 +205,15 @@ struct StateMark: View {
     let group: Fleet.Group
     var body: some View {
         ZStack {
-            if group == .working { Working().font(.system(size: 17, weight: .bold)).foregroundStyle(Color.text).transition(.scale(scale: 0.5).combined(with: .opacity)) }
+            if group == .working { Working().font(.system(size: 17, weight: .bold)).foregroundStyle(Color.text).transition(.swap) }
             else {
                 Image(systemName: group.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(group == .idle ? Color.detail : group.tint)
                     .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    .transition(.swap)
             }
         }
         .frame(width: Grid.icon, height: Grid.icon)
-        .animation(.spring(duration: 0.4, bounce: 0.35), value: group)
+        .moves(Motion.pop, with: group)
         .accessibilityElement()
         .accessibilityLabel(Text(group.title))
     }

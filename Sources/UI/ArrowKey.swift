@@ -8,6 +8,7 @@ struct ArrowKey: View {
     @GestureState private var at: CGSize?
     @State private var side: Side?
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var still
 
     enum Side: CaseIterable {
         case up, down, left, right
@@ -32,9 +33,11 @@ struct ArrowKey: View {
     var body: some View {
         Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.body.weight(.medium))
             .offset(x: (side?.way.width ?? 0) * 4, y: (side?.way.height ?? 0) * 4)
-            .animation(.spring(duration: 0.2, bounce: 0.3), value: side)
+            .animation(Motion.quick, value: side)
+            .scaleEffect(at != nil && !still ? 1.16 : 1)
+            .animation(Motion.unless(still, Motion.pop), value: at != nil)
             .frame(width: 46, height: 46).contentShape(.circle)
-            .opacity(enabled ? 1 : 0.35)
+            .opacity(enabled ? 1 : 0.35).animation(Motion.fade, value: enabled)
             .gesture(DragGesture(minimumDistance: 0).updating($at) { v, s, _ in s = .init(width: v.location.x - 23, height: v.location.y - 23) })
             .onChange(of: at) { side = at.flatMap { Self.side($0, was: side) } }
             .task(id: side) {

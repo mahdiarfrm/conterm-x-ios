@@ -6,24 +6,40 @@ struct Said {
     let item: Fleet.Item
     let model: MachineModel?
     let showsMachine: Bool
+    /// Nil for the whole session.
+    var part: Fleet.Part?
+    /// Where the heading over it doesn't say.
+    var showsGroup = false
 
     private var panes: [Cx.PaneInfo] {
+        if let part, !part.isWhole { return part.panes.compactMap { model?.panes[$0] } }
         let order = model?.tabs[item.session.id].map { $0.flatMap(\.tree.panes) } ?? item.session.panes
         return order.compactMap { model?.panes[$0] }
     }
-    var name: String { Program.name(of: item.session, panes) }
+    var name: String {
+        // A few of its terminals: the session, or the one there is.
+        if let part, !part.isWhole {
+            if let model, part.tabs.count == 1, let t = part.tabs.first, let p = t.tree.panes.first { return model.title(of: p, in: t) }
+            return model?.name(of: item.session) ?? item.session.name
+        }
+        return Program.name(of: item.session, panes)
+    }
+    private var agent: Cx.Agent? {
+        guard let part, !part.isWhole else { return item.session.agent }
+        return panes.compactMap(\.agent).min { Fleet.Group($0).rawValue < Fleet.Group($1).rawValue }
+    }
     /// The one that speaks for the session: who waits, then who works.
-    var first: Cx.PaneInfo? { panes.first { $0.agent == item.session.agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
+    var first: Cx.PaneInfo? { panes.first { $0.agent == agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
     /// Each of its terminals, when there are several.
     var others: [Cx.PaneInfo] { panes.count > 1 ? panes : [] }
-    var isWorking: Bool { Fleet.Group(item.session.agent) == .working }
+    var isWorking: Bool { Fleet.Group(agent) == .working }
     var changed: Double? { panes.compactMap(\.changed).max() }
     private var failed: Bool { panes.contains { $0.running != true && ($0.exitCode ?? 0) != 0 } }
     /// A failed command first, then what was printed last. An older server
     /// doesn't say, and the command stands in for it. An agent's last line is
     /// its own status bar, which says nothing.
     var last: Text? {
-        if item.session.agent != nil, !failed { return nil }
+        if agent != nil, !failed { return nil }
         let speaks = panes.first { $0.agent?.phase == .attention } ?? panes.max { ($0.changed ?? 0) < ($1.changed ?? 0) }
         if !failed, let l = speaks?.line, !l.isEmpty { return Text(l) }
         guard let p = panes.first(where: { $0.running == true }) ?? panes.first, let c = p.command, !c.isEmpty else { return nil }
@@ -34,6 +50,7 @@ struct Said {
     var place: String? {
         var parts: [String] = []
         if let p = SessionLayout.folder(first?.cwd ?? item.session.cwd), p.localizedCaseInsensitiveCompare(name) != .orderedSame { parts.append(p) }
+        if showsGroup, let g = part?.group { parts.append(g.name) }
         if showsMachine, let model { parts.append(model.machine.name) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -58,6 +75,8 @@ private struct Age: View {
 
 struct SessionRow: View {
     let said: Said
+    /// What moves the row; its last line changes too often for that.
+    private var shape: [String] { [said.name, said.place ?? "", said.isWorking ? "works" : ""] }
 
     var body: some View {
         HStack(spacing: Grid.gap) {
@@ -66,7 +85,8 @@ struct SessionRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
                     Spacer(minLength: 0)
-                    if said.isWorking { Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail) } else { Age(since: said.changed) }
+                    if said.isWorking { Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail).transition(.swap) }
+                    else { Age(since: said.changed).transition(.opacity) }
                 }
                 if let p = said.place { Text(p).font(.footnote).foregroundStyle(Color.detail) }
                 if let l = said.last { l.font(.caption.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
@@ -75,6 +95,7 @@ struct SessionRow: View {
         }
         .padding(.horizontal, Grid.pad).padding(.vertical, 10)
         .contentShape(.rect)
+        .moves(with: shape)
         .accessibilityElement(children: .combine)
     }
 }
@@ -98,9 +119,10 @@ struct TerminalChips: View {
                         // Easier to hit than it looks.
                         .padding(.vertical, 5).contentShape(.rect)
                     }
-                    .buttonStyle(Pressed())
+                    .buttonStyle(Pressed(depth: 0.94)).transition(.swap)
                 }
             }
+            .moves(with: panes.map(\.id))
             .padding(.leading, Grid.pad + Grid.icon + Grid.gap).padding(.trailing, Grid.pad)
         }
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
@@ -108,10 +130,13 @@ struct TerminalChips: View {
     }
 }
 
-/// The user's computers, one touch apart, at the top of the list.
+/// The user's computers, one touch apart, at the top of the list. A touch on
+/// the one that is chosen already leads to all that can be done with them.
 struct MachineStrip: View {
     let fleet: Fleet
     @Binding var only: UUID?
+    let machines: () -> Void
+    @Namespace private var strip
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -120,14 +145,19 @@ struct MachineStrip: View {
                 if fleet.machines.count > 1 { chip("All", isOn: only == nil) { only = nil } mark: { EmptyView() } }
                 ForEach(fleet.machines) { m in
                     chip(LocalizedStringKey(m.machine.name), isOn: only == m.id || fleet.machines.count == 1) { only = m.id } mark: {
-                        switch m.state {
-                        case .ready: Image(systemName: "desktopcomputer")
-                        case .connecting: DotMark(size: 16, form: .connecting)
-                        case .lost: Image(systemName: "exclamationmark.triangle")
+                        ZStack {
+                            switch m.state {
+                            case .ready: Image(systemName: "desktopcomputer").transition(.swap)
+                            case .connecting: DotMark(size: 16, form: .connecting).transition(.swap)
+                            case .lost: Image(systemName: "exclamationmark.triangle").transition(.swap)
+                            }
                         }
+                        .moves(Motion.pop, with: m.state)
                     }
+                    .transition(.swap)
                 }
             }
+            .moves(with: fleet.machines.map(\.id))
             .padding(.leading, Grid.margin).padding(.trailing, 8)
         }
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
@@ -137,14 +167,21 @@ struct MachineStrip: View {
 
     private func chip(_ name: LocalizedStringKey, isOn: Bool, _ f: @escaping () -> Void, @ViewBuilder mark: () -> some View) -> some View {
         let mark = mark()
-        return Button { withAnimation(still ? nil : .snappy, f) } label: {
+        return Button { if isOn { machines() } else { withAnimation(Motion.unless(still), f) } } label: {
             HStack(spacing: 6) { mark.font(.footnote); Text(name).font(.subheadline.weight(.medium)).lineLimit(1) }
                 .foregroundStyle(isOn ? Color(uiColor: .terminal) : Color.text)
                 .padding(.horizontal, 14).frame(height: 36)
-                .background(Color.text.opacity(isOn ? 0.95 : 0.09), in: .capsule)
+                .background {
+                    ZStack {
+                        Capsule().fill(Color.text.opacity(0.09))
+                        // One for all, which slides to the machine that is chosen.
+                        if isOn { Capsule().fill(Color.text.opacity(0.95)).matchedGeometryEffect(id: "chosen", in: strip) }
+                    }
+                }
                 .contentShape(.capsule)
         }
-        .buttonStyle(Pressed()).accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(Pressed(depth: 0.94)).accessibilityAddTraits(isOn ? .isSelected : [])
+            .accessibilityHint(isOn ? Text("Shows your machines") : Text(verbatim: ""))
     }
 }
 
@@ -174,10 +211,13 @@ struct Notice<Mark: View, Action: View>: View {
 
 /// A button inside a card.
 struct Small: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().foregroundStyle(Color.text)
             .padding(.horizontal, 14).frame(height: 34).background(Color.text.opacity(0.12), in: .capsule)
-            .scaleEffect(configuration.isPressed ? 0.93 : 1).animation(.spring(duration: 0.3, bounce: 0.4), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !still ? 0.93 : 1).opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(Motion.unless(still, Motion.pop), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: configuration.isPressed) { $1 }
     }
 }
 
@@ -200,11 +240,12 @@ struct MachineNotice: View {
     var body: some View {
         let shut = why == TCPLink.shut.errorDescription
         Notice(model.machine.name, detail: shut ? String(localized: "Access is off") : why ?? String(localized: "Connecting")) {
-            if why == nil { DotMark(form: .connecting) } else { Image(systemName: "exclamationmark.triangle") }
+            if why == nil { DotMark(form: .connecting).transition(.swap) } else { Image(systemName: "exclamationmark.triangle").transition(.swap) }
         } action: {
-            if shut { Button("Turn On…") { explains = true } }
-            else if why != nil { Button("Retry") { model.retry() } }
+            if shut { Button("Turn On…") { explains = true }.transition(.swap) }
+            else if why != nil { Button("Retry") { model.retry() }.transition(.swap) }
         }
+        .moves(with: model.state)
         .alert("Open \(model.machine.name) to This Device", isPresented: $explains) {
             Button("Try Again") { model.retry() }
             Button("Close", role: .cancel) {}

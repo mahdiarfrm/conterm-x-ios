@@ -237,12 +237,12 @@ func footprint() -> Double {
     try autoreleasepool { try Data((0..<size).map { UInt8(truncatingIfNeeded: $0 &* 13 >> 4) }).write(to: file) }
     print(String(format: "      memory %.0f MB before the transfers", footprint()))
     var began = Date()
-    let paths = try await m.upload([("big", file)]) { _ in }
+    let there = try await m.machine.deliver(file, as: "big", to: ".cache/conterm-x/uploads/" + UUID().uuidString) { _ in }
     let up = Date().timeIntervalSince(began)
-    check(FileManager.default.contentsEqual(atPath: paths[0], andPath: file.path), "real: 60 MB there")
+    check(FileManager.default.contentsEqual(atPath: there, andPath: file.path), "real: 60 MB there")
     began = Date()
     let c = try await m.machine.open()
-    var r = Cx.Request(op: .pipe); r.text = "cat " + MachineModel.quoted(paths[0])
+    var r = Cx.Request(op: .pipe); r.text = "cat " + MachineModel.quoted(there)
     _ = try await c.ask(r)
     c.send(.input, Data())
     // Not kept, so that the memory told below is the node's.

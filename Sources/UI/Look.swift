@@ -29,6 +29,7 @@ struct TerminalSample: View {
         }
         .foregroundStyle(Color(uiColor: Palette.color(p.foreground)))
         .font(.system(size: 12 * pow(1.087, Double(step)), design: .monospaced))
+        .contentTransition(.interpolate).moves(Motion.quick, with: step)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)
@@ -57,7 +58,7 @@ struct ScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .terminal))
         .task(id: pane) {
-            do { text = try await model.screen(pane, last: lines) } catch { problem = error.localizedDescription }
+            do { let t = try await model.screen(pane, last: lines); withAnimation(Motion.fade) { text = t } } catch { problem = error.localizedDescription }
         }
     }
 }
@@ -85,6 +86,7 @@ struct ReplyView: View {
                         Button(text.isEmpty ? "Press Return" : "Send", systemImage: text.isEmpty ? "return" : "arrow.up") { send() }
                             .labelStyle(.iconOnly).font(.body.weight(.semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
                             .disabled(sending)
+                            .contentTransition(.symbolEffect(.replace)).moves(Motion.quick, with: text.isEmpty)
                     }
                     .padding(12)
                 }
@@ -157,6 +159,8 @@ struct AppCommands: Commands {
             Button("Settings…") { list?.settings() }.keyboardShortcut(",").disabled(list == nil)
         }
         CommandMenu("Terminal") {
+            Button("Search or Run") { CommandPalette.shared.toggle() }.keyboardShortcut("k")
+            Divider()
             Button("Split Right") { session?.right() }.keyboardShortcut("d").disabled(session == nil)
             Button("Split Down") { session?.down() }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(session == nil)
             Divider()

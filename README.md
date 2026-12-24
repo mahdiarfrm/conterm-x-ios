@@ -16,34 +16,45 @@ from source. Requires iOS or iPadOS 26 or later.
 
 ## Features
 
-- **Sessions.** Those of all your machines in one list, the ones waiting for you
-  first, and named after what their agent's chat is about. Switch machines at
-  the top; a session with several terminals opens at the one you tap.
+- **Sessions.** Those of all your machines in one list, named after what their
+  agent's chat is about: the ones waiting for you first, then your tab groups,
+  and the rest by whether they work, are done or are plain shells. Switch
+  machines at the top, and tap the chosen one to add or change them; a session
+  with several terminals opens at the one you tap.
 - **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits
   side by side on iPad. Open, split, rename and close from the pill at the top.
   On iPhone a session's terminals are also in a menu beside the keys, with a new
   tab and **All Terminals**, which shows what is on each; tapped, one grows out of
   its picture.
+- **Search or run.** A palette like the Mac app's finds terminals, commands,
+  agents and machines by name, and opens files and transfers; before you type it lists the terminals that wait
+  for you and the ones used last. It opens from the search button on the home
+  screen, from a terminal's title and with ⌘K.
 - **Groups and folders.** Terminals are in the order and the tab groups they have
-  in the Mac app, each with the folder it is in. The names of groups need
-  Conterm X 0.9 or later on the Mac.
+  in the Mac app, each with the folder it is in. Hold a terminal in the
+  title's panel or in All Terminals to move it to a group or a new one, and a
+  group's name to rename it or to ungroup its tabs. The names of groups need
+  Conterm X 0.9 or later on the Mac, and changing groups needs 0.14.1 or later.
 - **Touch.** Drag to scroll, also in full-screen programs that use the mouse.
   Tap in a shell's command line or an agent's input to put the cursor there, or
-  hold the space bar and slide. Press and hold to select text.
+  hold the space bar and slide. Press and hold to select a word, and drag the handles to change what is selected.
 - **Keys.** A row of three pills: the session's terminals and a new message; escape,
   control, tab, shift, command, option and more, which scroll; and the four arrows as one key to push in
-  a direction, beside the keyboard's own. Command works as on a Mac: ⌘C, ⌘V, ⌘K, ⌘T, ⌘D, ⌘W. Hardware keyboards work too.
+  a direction, beside the keyboard's own. Command works as on a Mac: ⌘C, ⌘V, ⌘T, ⌘D, ⌘W, and ⌘K for the palette. Hardware keyboards work too.
 - **Messages.** Write a longer text with autocorrection and dictation, and send
   it to the terminal in one piece.
 - **Photos and files.** They are copied to `~/.cache/conterm-x/uploads` on the
   machine, and their paths are typed for you.
-- **Browse files.** From a terminal's title, or by holding a session, look through
-  the folders of its machine. A tap downloads a file and shows it, to be saved to
+- **Browse files.** From the palette, a terminal's title, or by holding a session,
+  look through the folders of its machine. A tap downloads a file and shows it, to be saved to
   Photos or Files; hold one to type its path in the terminal or to copy it.
 - **Files for you.** Ask an agent to send you a file, or run `cx open report.pdf`:
-  the device you typed on last offers it. It is downloaded when you tap, shown,
-  and can be saved to Photos or Files. The app has to be open. Web addresses open
-  in the browser.
+  the device you typed on last offers it. It is downloaded when you tap, and can
+  then be opened, shared or saved to Files. The app has to be open. Web addresses
+  open in the browser.
+- **Transfers.** Downloads and uploads with their history, from the palette,
+  the home screen, Settings or a terminal's title. They can be paused, resumed, stopped and done
+  again. A download goes on where it stopped if the file has not changed.
 - **Agents at work.** A sphere turns in the title of a terminal while its agent works.
 - **Notifications and a Live Activity** when an agent is done or waits for you,
   on the Lock Screen and in the Dynamic Island. iOS stops the app about half a

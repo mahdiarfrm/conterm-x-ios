@@ -124,7 +124,9 @@ struct Aurora: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private struct Field { var x, y, size, light: Double }
+    struct Field { var x, y, size, light: Double }
+    /// Of `Ground`, for the splash to draw the same.
+    static var ground: [Field] { fields(.ready) }
     /// Always five, so that each has somewhere to go on the next page.
     private static func fields(_ p: Welcome.Page) -> [Field] {
         func f(_ a: [(Double, Double, Double, Double)]) -> [Field] { a.map { .init(x: $0.0, y: $0.1, size: $0.2, light: $0.3) } }
@@ -157,9 +159,11 @@ struct Aurora: View {
             .animation(.smooth(duration: 0.9), value: strength)
         }
     }
+    /// How much of the light is left so far from the middle.
+    static func fall(_ r: Double) -> Double { (exp(-4.2 * r * r) - exp(-4.2)) / (1 - exp(-4.2)) }
     /// As a blurred disc would look, without the cost of blurring the screen.
     private static func soft(_ c: Color, _ light: Double, _ radius: Double) -> RadialGradient {
-        let stops = (0...10).map { i in let r = Double(i) / 10; return Gradient.Stop(color: c.opacity(light * (exp(-4.2 * r * r) - exp(-4.2)) / (1 - exp(-4.2))), location: r) }
+        let stops = (0...10).map { i in let r = Double(i) / 10; return Gradient.Stop(color: c.opacity(light * fall(r)), location: r) }
         return RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: radius)
     }
 }
@@ -168,12 +172,14 @@ struct Aurora: View {
 struct Inked: ButtonStyle {
     var wide = true
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.semibold)).foregroundStyle(Color(uiColor: .terminal))
             .padding(.horizontal, 24).frame(maxWidth: wide ? .infinity : nil).frame(height: 52)
             .background(.primary, in: .capsule).contentShape(.capsule)
             .opacity(enabled ? 1 : 0.35)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
+            .animation(Motion.unless(still, Motion.pop), value: configuration.isPressed)
+            .animation(Motion.fade, value: enabled)
     }
 }

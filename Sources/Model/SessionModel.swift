@@ -21,7 +21,23 @@ final class SessionModel {
     private(set) var hadTerminals = false
     private(set) var problem: String?
     /// The pane being used. Its tab is the one shown.
-    var pane: String? { didSet { if pane != oldValue { onPane?() } } }
+    var pane: String? {
+        didSet {
+            guard pane != oldValue else { return }
+            goesOn = Self.goesOn(from: oldValue, to: pane, in: order)
+            if first == nil { first = pane }
+            onPane?()
+        }
+    }
+    /// The one it opened with, which takes over the wait for the session.
+    @ObservationIgnored private(set) var first: String?
+    /// Whether the pane in use is further on than the one before it.
+    @ObservationIgnored private(set) var goesOn = true
+    nonisolated static func goesOn(from: String?, to: String?, in all: [String]) -> Bool {
+        let to = to.flatMap(all.firstIndex) ?? 0
+        // After one that was closed comes the next, or at the end the one before.
+        return from.flatMap(all.firstIndex).map { $0 < to } ?? (to < all.count - 1)
+    }
     @ObservationIgnored var onPane: (() -> Void)?
 
     @ObservationIgnored private var models: [String: PaneModel] = [:]

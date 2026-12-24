@@ -44,13 +44,13 @@ struct PairView: View {
                 }
             }
             .padding(Grid.margin)
-            .animation(.spring(duration: 0.4, bounce: 0.1), value: digits)
-            .animation(.spring(duration: 0.4, bounce: 0.1), value: problem)
+            .moves(with: digits).moves(with: problem).moves(with: task != nil)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .sensoryFeedback(.success, trigger: digits)
+        .sensoryFeedback(.error, trigger: problem) { _, now in now != nil }
         .onAppear { if !asks, task == nil { start() } }
         .onDisappear { task?.cancel() }
     }

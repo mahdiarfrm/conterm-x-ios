@@ -23,7 +23,7 @@ struct MachineList: View {
         List {
             ForEach(fleet.machines) { m in
                 Button { editing = m.machine } label: {
-                    Entry(title: Text(m.machine.name), detail: Text(m.machine.detail)) { mark(m) } tail: { Text(state(m)).contentTransition(.interpolate) }
+                    Entry(title: Text(m.machine.name), detail: Text(m.machine.detail)) { mark(m) } tail: { Text(state(m)).contentTransition(.interpolate).moves(with: m.state) }
                         .lineLimit(1)
                 }
                 .tint(.primary)
@@ -42,13 +42,15 @@ struct MachineList: View {
             if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
         }
         .modifier(Grouped())
-        .animation(.spring(duration: 0.4, bounce: 0.15), value: fleet.machines.map(\.id))
+        .moves(with: fleet.machines.map(\.id))
+        .moves(with: fleet.offered.map(\.name)).moves(with: fleet.looking).moves(with: tailnet.phase)
         .overlay {
             if fleet.machines.isEmpty, tailnet.phase == .off {
                 VStack(spacing: 24) {
                     Emblem(symbol: "desktopcomputer")
                     Text("No Machines").font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                 }
+                .modifier(Arriving(order: 0))
             }
         }
         .task(id: fleet.asked) { await fleet.look() }
@@ -58,12 +60,15 @@ struct MachineList: View {
         .sheet(item: $editing) { MachineEditor(machine: $0, fleet: fleet) }
         .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet) }
     }
-    @ViewBuilder private func mark(_ m: MachineModel) -> some View {
-        switch m.state {
-        case .ready: Image(systemName: "desktopcomputer")
-        case .connecting: DotMark(size: 26, form: .connecting)
-        case .lost: Image(systemName: "exclamationmark.triangle")
+    private func mark(_ m: MachineModel) -> some View {
+        ZStack {
+            switch m.state {
+            case .ready: Image(systemName: "desktopcomputer").transition(.swap)
+            case .connecting: DotMark(size: 26, form: .connecting).transition(.swap)
+            case .lost: Image(systemName: "exclamationmark.triangle").transition(.swap)
+            }
         }
+        .moves(Motion.pop, with: m.state)
     }
     private func state(_ m: MachineModel) -> String {
         switch m.state { case .ready: "Connected"; case .connecting: "Connecting"; case .lost: "No answer" }
@@ -75,6 +80,7 @@ struct OfferedMachines: View {
     let fleet: Fleet
     var added: () -> Void = {}
     @State private var tailnet = Tailnet.shared
+    @Environment(\.accessibilityReduceMotion) private var still
     static let how: LocalizedStringKey = "On a Mac, turn on Settings › Machines › Open to my devices in Conterm X. On Linux, run “cx tailscale on”."
 
     var body: some View {
@@ -93,7 +99,7 @@ struct OfferedMachines: View {
         } else {
             Section {
                 ForEach(fleet.offered, id: \.name) { m in
-                    Button { withAnimation { fleet.add(m) }; added() } label: {
+                    Button { withAnimation(Motion.unless(still)) { fleet.add(m) }; added() } label: {
                         Entry(title: Text(m.name)) { Image(systemName: "desktopcomputer") } tail: { Image(systemName: "plus") }
                     }
                     .tint(.primary)
@@ -157,7 +163,8 @@ struct MachineEditor: View {
                 }
             }
             .modifier(Grouped())
-            .animation(.spring(duration: 0.35, bounce: 0.1), value: way)
+            .moves(with: shape)
+            .sensoryFeedback(.error, trigger: problem) { _, now in now != nil }
             .navigationTitle(machine == nil ? "Add a Machine" : "Edit Machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -179,6 +186,17 @@ struct MachineEditor: View {
             .sheet(item: $pairing) { PairView(link: $0, fleet: fleet, asks: false) { _ in saved(); dismiss() } }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in if case .success(let u) = r { importKey(u) } }
         }
+    }
+
+    /// What makes rows come and go.
+    private struct Shape: Equatable {
+        var way: Int, auth: SSHLogin.Auth, phase: Tailnet.Phase, offered: [String]
+        var isMade, isKnown, isLooking, hasLine, isLocked: Bool
+        var problem: String?
+    }
+    private var shape: Shape {
+        .init(way: way, auth: login.auth, phase: tailnet.phase, offered: fleet.offered.map(\.name), isMade: made != nil, isKnown: isKnown, isLooking: fleet.looking,
+              hasLine: publicLine != nil, isLocked: login.keyID.flatMap(keys.key)?.isEncrypted == true, problem: problem)
     }
 
     private var tailscale: some View {
@@ -220,7 +238,7 @@ struct MachineEditor: View {
                 Button("Make a New Key", action: makeKey)
                 Button("Import a Key") { importing = true }
                 if let line = publicLine {
-                    Button(copied ? "Copied" : "Copy Public Key") { UIPasteboard.general.string = line; copied = true }
+                    Button { copy(line); copied = true } label: { Text(copied ? "Copied" : "Copy Public Key").contentTransition(.interpolate).moves(Motion.quick, with: copied) }
                 }
                 if let k = login.keyID.flatMap(keys.key), k.isEncrypted { SecureField("Passphrase", text: $password) }
             }
@@ -353,6 +371,7 @@ struct SettingsView: View {
                 Group {
                     Section {
                         NavigationLink { MachineList(fleet: .shared) } label: { LabeledContent("Machines", value: "\(Fleet.shared.machines.count)") }
+                        NavigationLink { TransferList(transfers: .shared) } label: { Text("Transfers") }
                     }
                     AlertSettings()
                     Section {
@@ -378,6 +397,7 @@ struct SettingsView: View {
                 .listRowBackground(RowFill())
             }
             .modifier(Grouped())
+            .moves(with: tailnet.phase)
             .fullScreenCover(isPresented: $welcoming) { WelcomeView(.init(fleet: .shared, tailnet: tailnet)) { welcoming = false } }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

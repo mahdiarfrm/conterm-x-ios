@@ -105,17 +105,17 @@ final class MachineModel: Identifiable {
         return d
     }()
 
-    /// What a program there wants the user to see, the newest last.
+    /// Pages that a program there wants the user to see, the newest last.
     private(set) var offers: [Offer] = []
     private func offered(_ e: Cx.Event) {
         guard let what = Offer.read(e.text) else { return }
-        // Asked again, it may have changed since.
-        offers.filter { $0.what == what }.forEach(decline)
-        offers.append(.init(what, bytes: e.bytes, on: self))
+        if case .file(let path) = what { return Transfers.shared.offer(path, bytes: e.bytes, on: machine) }
+        offers.removeAll { $0.what == what }
+        offers.append(.init(what: what, machine: machine.name))
         // A program that keeps asking doesn't cover the screen.
-        while offers.count > 3 { decline(offers[0]) }
+        if offers.count > 3 { offers.removeFirst() }
     }
-    func decline(_ o: Offer) { o.discard(); offers.removeAll { $0 === o } }
+    func decline(_ o: Offer) { offers.removeAll { $0.id == o.id } }
 
     private func printed(_ e: Cx.Event) {
         guard let id = e.pane, panes[id] != nil else { return }
@@ -142,8 +142,8 @@ final class MachineModel: Identifiable {
         let sessions = try await c.ask(.init(op: .sessions)).sessions ?? []
         let list = try await c.ask(.init(op: .list))
         var kept: [String: (updated: Date, layout: Data?)] = [:]
-        // A single terminal needs no arranging.
-        for s in sessions where s.panes.count > 1 {
+        // Also of a single terminal, which may be in a group.
+        for s in sessions where !s.panes.isEmpty {
             if let l = layouts[s.id], l.updated == s.updated { kept[s.id] = l }
             else if let new = try? await c.ask(.init(op: .session, id: s.id)).sessions?.first { kept[s.id] = (new.updated, new.layout) }
         }
@@ -209,6 +209,25 @@ final class MachineModel: Identifiable {
         r.label = name.isEmpty ? nil : name
         try await ask(r)
     }
+    /// The groups with tabs in them, of every session here.
+    var groups: [SessionTab.Group] {
+        var seen: Set<String> = []
+        return sessions.flatMap { tabs[$0.id] ?? [] }.compactMap(\.group).filter { seen.insert($0.id).inserted }
+    }
+    /// The tabs that `panes` are in; no group takes them out of theirs.
+    func move(_ panes: [String], in session: String, to group: SessionTab.Group?) async throws {
+        var r = Cx.Request(op: .regroup, id: session)
+        r.regroup = .init(panes: panes, group: group?.id, name: group?.name)
+        try await ask(r)
+    }
+    /// In each session that has it, since every one is a record of its own.
+    func rename(_ group: SessionTab.Group, to name: String) async throws {
+        for (id, all) in tabs where all.contains(where: { $0.group?.id == group.id }) {
+            var r = Cx.Request(op: .regroup, id: id)
+            r.regroup = .init(group: group.id, name: name)
+            try await ask(r)
+        }
+    }
     /// The end of what is on a terminal. An older server sends its whole
     /// history with it.
     func screen(_ pane: String, last: Int) async throws -> String {
@@ -236,80 +255,6 @@ final class MachineModel: Identifiable {
     func end(_ session: String) async throws { try await ask(.init(op: .end, id: session)) }
     func close(pane: String) async throws { try await ask(.init(op: .kill, id: pane)) }
 
-    /// Puts files on the machine and gives their paths there.
-    func upload(_ files: [(name: String, url: URL)], progress: @escaping @MainActor (Double) -> Void) async throws -> [String] {
-        let total = max(files.reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.url.path)[.size] as? Int) ?? 0) }, 1)
-        var sent = 0, paths: [String] = []
-        // A folder for each time: two photos of one name both stay.
-        let folder = ".cache/conterm-x/uploads/" + UUID().uuidString.prefix(8).lowercased()
-        for f in files {
-            let c = try await machine.open()
-            defer { c.close() }
-            var r = Cx.Request(op: .pipe)
-            r.text = Self.receive(folder, f.name)
-            _ = try await c.ask(r)
-            let file = try FileHandle(forReadingFrom: f.url)
-            defer { try? file.close() }
-            while let d = try file.read(upToCount: 1 << 16), !d.isEmpty {
-                try await c.deliver(.input, d)
-                sent += d.count
-                progress(Double(sent) / Double(total))
-            }
-            c.send(.input, Data())
-            var said = Data()
-            while let (kind, d) = try await c.next() {
-                if kind == .output { said += d }
-                if kind == .json {
-                    let r = try JSONDecoder().decode(Cx.Reply.self, from: d)
-                    guard r.ok, r.exitCode ?? 0 == 0 else { throw LinkError(r.text.flatMap { $0.isEmpty ? nil : $0 } ?? r.error ?? "The file could not be written there.") }
-                    break
-                }
-            }
-            let path = String(decoding: said, as: UTF8.self).trimmingCharacters(in: .newlines)
-            guard path.hasPrefix("/") else { throw LinkError("The connection was lost.") }
-            paths.append(path)
-        }
-        return paths
-    }
-
-    /// Copies a file of the machine to this device. One that didn't arrive whole
-    /// is not kept.
-    func download(_ path: String, to: URL, progress: @escaping @MainActor (Int64) -> Void) async throws {
-        let c = try await machine.open()
-        defer { c.close() }
-        try await withTaskCancellationHandler {
-            try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let part = to.appendingPathExtension("part")
-            guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw LinkError("The file can't be saved here.") }
-            defer { try? FileManager.default.removeItem(at: part) }
-            let file = try FileHandle(forWritingTo: part)
-            defer { try? file.close() }
-            var r = Cx.Request(op: .pipe)
-            // Nothing but a file: a pipe or a device might never end.
-            r.text = "[ -f \(Self.quoted(path)) ] || { echo 'The file is not there any more.' >&2; exit 1; }; exec cat \(Self.quoted(path))"
-            _ = try await c.ask(r)
-            c.send(.input, Data())
-            var got: Int64 = 0
-            while let (kind, d) = try await c.next() {
-                try Task.checkCancellation()
-                if kind == .output { try file.write(contentsOf: d); got += Int64(d.count); progress(got) }
-                if kind == .json {
-                    let r = try JSONDecoder().decode(Cx.Reply.self, from: d)
-                    guard r.ok, r.exitCode == 0 else { throw LinkError(r.text.flatMap { $0.isEmpty ? nil : $0 } ?? r.error ?? "The file could not be read there.") }
-                    try? FileManager.default.removeItem(at: to)
-                    try FileManager.default.moveItem(at: part, to: to)
-                    return
-                }
-            }
-            try Task.checkCancellation()
-            throw LinkError("The connection was lost.")
-        } onCancel: { c.close() }
-    }
-
-    nonisolated static func receive(_ folder: String, _ name: String) -> String {
-        let n = quoted(name.replacingOccurrences(of: "/", with: "-"))
-        return "d=\"$HOME\"/\(quoted(folder)); mkdir -p \"$d\" && cat > \"$d\"/\(n).part && mv \"$d\"/\(n).part \"$d\"/\(n) && printf '%s\\n' \"$d\"/\(n)"
-    }
     /// As one word of a shell.
     nonisolated static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }

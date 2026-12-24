@@ -174,6 +174,8 @@ enum Staging {
     /// phone's keyboard and give it back, which a Mac has none of. In the
     /// terminal, "tap@x@y" touches a point, "scroll@x@y@points" drags from one
     /// and "delete@n" is its key held.
+    /// "latch" presses Shift in the key row. "palette" and "commandk" open the
+    /// palette without and with the keyboard; "find@text" and "list@agents" use it.
     /// "thread@reaching" and the like puts the welcome's thread in a place that
     /// takes a sign-in to get to.
     static var thread: Filament.Form?
@@ -205,7 +207,9 @@ enum Staging {
                 }
             }
             switch step {
-            case "fetch": Fleet.shared.machines.flatMap(\.offers).forEach { $0.fetch() }
+            case "latch":
+                let v = terminal(in: window)
+                v?.stickyModifiers = v?.stickyModifiers == GHOSTTY_MODS_SHIFT ? GHOSTTY_MODS_NONE : GHOSTTY_MODS_SHIFT
             case "shot":
                 guard let to = ProcessInfo.processInfo.environment["CX_STAGE_SHOTS"] else { continue }
                 n += 1

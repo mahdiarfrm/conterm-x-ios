@@ -4,21 +4,22 @@ import SwiftUI
 /// one piece. It stays with its pane until then.
 struct Composer: View {
     @Bindable var pane: PaneModel
+    let glass: Namespace.ID
     @State private var height: CGFloat = 46
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            round("xmark", "Close") { pane.composing = false }
+            round("xmark", "Close") { pane.composing = false }.glassEffectID("start", in: glass)
             MessageField(text: $pane.draft, height: $height, send: send)
                 .frame(height: height)
                 .overlay(alignment: .leading) {
                     if pane.draft.isEmpty { Text("Message").foregroundStyle(Color.detail).padding(.leading, 18).allowsHitTesting(false).accessibilityHidden(true) }
                 }
-                .glassEffect(.regular, in: .rect(cornerRadius: 23))
+                .glassEffect(.regular, in: .rect(cornerRadius: 23)).glassEffectID("middle", in: glass)
             // An empty message takes the choice that is marked.
             round(pane.draft.isEmpty ? "return" : "arrow.up", pane.draft.isEmpty ? "Press Return" : "Send", send)
-                .contentTransition(.symbolEffect(.replace))
-                .disabled(pane.state != .live)
+                .contentTransition(.symbolEffect(.replace)).moves(Motion.quick, with: pane.draft.isEmpty)
+                .disabled(pane.state != .live).glassEffectID("end", in: glass)
         }
         // It grows over the terminal: a smaller one would be drawn anew over
         // there with every line.

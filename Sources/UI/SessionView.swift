@@ -20,7 +20,7 @@ struct SessionView: View {
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
     @State private var browsing = false
-    @State private var uploading: Double?
+    @State private var sent: Transfers.Batch?
     @State private var closing: String?
     /// All terminals are under this one, and whether it is in its card there.
     @State private var overview = false
@@ -61,7 +61,13 @@ struct SessionView: View {
             .onChange(of: machine.wanted[ref.session]) { model.goToWanted() }
             .onChange(of: fleet.reconnects) { model.restart(shown) }
             .onChange(of: phase) { _, p in if p == .background { model.leave() } }
-            .onDisappear { model.leave() }
+            .onAppear {
+                CommandPalette.shared.sessions[ref] = .init(model: model, actions: actions, step: { by in withAnimation(Motion.unless(still)) { model.step(by) } }) { p in
+                    if overview { pick(ref, p) } else { withAnimation(Motion.unless(still)) { model.pane = p } }
+                }
+            }
+            .onChange(of: model.pane, initial: true) { _, p in if let p { CommandPalette.shared.visit(p) } }
+            .onDisappear { model.leave(); CommandPalette.shared.sessions[ref] = nil }
             .task { try? await Task.sleep(for: .seconds(3)); waited = true }
             #if DEBUG
             .task {
@@ -96,10 +102,11 @@ struct SessionView: View {
                 right: { problems.run { try await model.split(.horizontal) } },
                 down: { problems.run { try await model.split(.vertical) } },
                 close: { closing = model.pane },
-                step: { by in withAnimation(still ? nil : .snappy) { model.step(by) } },
+                step: { by in withAnimation(Motion.unless(still)) { model.step(by) } },
                 compose: { if let p = model.pane { model.model(p).composing.toggle() } },
                 overview: { showAll(!isSmall) }))
             .sensoryFeedback(.error, trigger: lost) { _, now in now }
+            .sensoryFeedback(.selection, trigger: model.pane) { $0 != nil && $1 != nil }
     }
     private var lost: Bool { if let p = model.pane, case .lost = model.model(p).state { true } else { false } }
 
@@ -122,9 +129,9 @@ struct SessionView: View {
             // The terminal keeps clear of both pills, so nothing typed is ever
             // under one. Open, the upper one lies over it.
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 52) }
-            .overlay { if isOpen { Color.black.opacity(0.001).onTapGesture { shut() }.ignoresSafeArea().accessibilityHidden(true) } }
+            .overlay { if isOpen { Color.black.opacity(0.08).onTapGesture { shut() }.ignoresSafeArea().transition(.opacity).accessibilityHidden(true) } }
             .overlay(alignment: .top) {
-                SessionPill(model: model, machine: machine, uploading: uploading, showsBack: showsBack, backSymbol: width == .regular ? "sidebar.left" : "chevron.backward",
+                SessionPill(model: model, machine: machine, uploading: sent?.fraction, showsBack: showsBack, backSymbol: width == .regular ? "sidebar.left" : "chevron.backward",
                             back: back, actions: actions, isOpen: $isOpen)
                     .background(alignment: .top) {
                         // It points at what it is declared on: the name, closed,
@@ -139,7 +146,7 @@ struct SessionView: View {
             }
     }
 
-    private var zoom: Animation { still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.12) }
+    private var zoom: Animation { Motion.unless(still, Motion.grow) }
     private func showAll(_ on: Bool) {
         guard on != isSmall else { return }
         if on {
@@ -168,30 +175,48 @@ struct SessionView: View {
         // The terminal is in place first, then it grows.
         Task { showAll(false) }
     }
-    private func shut() { withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.18)) { isOpen = false } }
+    private func shut() { withAnimation(still ? .easeInOut(duration: 0.2) : Motion.move) { isOpen = false } }
 
-    @ViewBuilder private var terminal: some View {
+    private var terminal: some View {
+        shell.overlay {
+            if isOpening {
+                let pane = model.pane.map(model.model)
+                // Comes and goes with its terminal.
+                ZStack {
+                    Opening(model: pane, machine: machine) {
+                        if machine.state != .ready { machine.retry() }
+                        if pane == nil { Task { await model.load() } } else { model.restart(shown) }
+                    }
+                    .id(model.pane == model.first ? nil : model.pane).transition(Paging(still: still) { model.goesOn ? 1 : -1 })
+                }
+                .animation(overview || width == .regular ? nil : Motion.unless(still), value: model.pane)
+                .ignoresSafeArea()
+            }
+        }
+    }
+    private var isOpening: Bool { model.pane != nil && model.tab != nil || model.problem == nil && !isEmpty }
+    /// An empty session that stays empty says so in the end.
+    private var isEmpty: Bool { model.pane == nil && model.loaded && (model.hadTerminals || waited) }
+
+    @ViewBuilder private var shell: some View {
         if let pane = model.pane, let tab = model.tab {
             Raised(pane: model.model(pane), tree: width == .regular ? tab.tree : .pane(pane)) {
                 if width == .regular {
                     PaneTreeView(tree: tab.tree, model: model)
                 } else {
-                    PaneView(model: model.model(pane)).id(pane)
-                        .transition(.opacity)
+                    ZStack { PaneView(model: model.model(pane)).id(pane).transition(Paging(still: still) { model.goesOn ? 1 : -1 }) }
+                        // Under all terminals it is put in place, and grows from there.
+                        .animation(overview ? nil : Motion.unless(still), value: pane)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab)
             }
-            .overlay { Opening(model: model.model(pane), machine: machine.machine.name) { model.restart(shown) }.id(pane).ignoresSafeArea() }
         } else if let p = model.problem {
             Stand(symbol: "exclamationmark.triangle", title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
-        } else if model.loaded, model.hadTerminals || waited {
+        } else if isEmpty {
             Stand(symbol: "terminal", title: "No Terminals", detail: String(localized: "All of its shells have ended.")) { Button("New Terminal") { problems.run { try await model.newTab() } } }
-        } else {
-            // An empty session that stays empty says so in the end.
-            Stand(symbol: nil, title: nil, detail: String(localized: "Connecting to \(machine.machine.name)")) { EmptyView() }
-        }
+        } else { Color.clear }
     }
 
     private var actions: SessionPill.Actions {
@@ -199,15 +224,16 @@ struct SessionView: View {
               right: { problems.run { try await model.split(.horizontal) } },
               down: { problems.run { try await model.split(.vertical) } },
               photos: { pickingPhotos = true }, files: { pickingFiles = true }, browse: { browsing = true },
-              link: { if let p = model.pane { UIPasteboard.general.string = machine.link(to: model.ref.session, pane: p) } },
-              close: { closing = model.pane }, rename: { name = model.name; renaming = true })
+              link: { if let p = model.pane { copy(machine.link(to: model.ref.session, pane: p)) } },
+              close: { closing = model.pane }, rename: { name = model.name; renaming = true },
+              transfers: { Transfers.shared.open() })
     }
 
     private func attach(_ s: Set<String>) {
         for id in s {
             let m = model.model(id)
             m.view.onSwipe = { by in
-                if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(still ? nil : .snappy) { model.step(by) } }
+                if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(Motion.unless(still)) { model.step(by) } }
             }
             m.view.onCommand = command
             m.view.onFocus = { if model.pane != id { model.pane = id } }
@@ -218,13 +244,14 @@ struct SessionView: View {
     /// ⌘ and a letter from the key row, as in the Mac app.
     private func command(_ c: Character) -> Bool {
         switch c {
+        case "k": CommandPalette.shared.toggle()
         case "t": actions.tab()
         case "d": actions.right()
         case "D": actions.down()
         case "w": actions.close()
         case "e": if let p = model.pane { model.model(p).composing = true }
-        case "]": withAnimation(still ? nil : .snappy) { model.step(1) }
-        case "[": withAnimation(still ? nil : .snappy) { model.step(-1) }
+        case "]": withAnimation(Motion.unless(still)) { model.step(1) }
+        case "[": withAnimation(Motion.unless(still)) { model.step(-1) }
         default: return false
         }
         return true
@@ -256,10 +283,8 @@ struct SessionView: View {
     /// The paths are typed for the shell, or the agent, that is there.
     private func send(_ files: [(String, URL)]) async throws {
         guard let pane = model.pane, !files.isEmpty else { return }
-        withAnimation { uploading = 0 }
-        defer { withAnimation { uploading = nil } }
-        let paths = try await machine.upload(files.map { (name: $0.0, url: $0.1) }) { uploading = $0 }
-        type(paths, in: model.model(pane))
+        let m = model.model(pane)
+        sent = try await Transfers.shared.send(files.map { (name: $0.0, url: $0.1) }, to: machine.machine) { type($0, in: m) }
     }
     private func type(_ paths: [String], in m: PaneModel) {
         for p in paths.map({ MachineModel.quoted($0) + " " }) {
@@ -293,6 +318,8 @@ struct PaneTreeView: View {
             PaneView(model: model.model(id)).id(id)
                 // The one in use is told by the others being dimmed.
                 .opacity(model.pane == id || model.tab?.tree.panes.count == 1 ? 1 : 0.6)
+                .animation(Motion.quick, value: model.pane)
+                .modifier(Unfolding(isNew: !model.model(id).drawn))
         case .split(let axis, let f, let a, let b):
             GeometryReader { g in
                 let across = axis == .horizontal
@@ -308,26 +335,35 @@ struct PaneTreeView: View {
     }
 }
 
-/// In place of a terminal, where the X of one that opens is.
+/// A terminal that was just made comes up in its place. Its frame is the final
+/// one from the start: each size on the way there would be sent to the shell.
+private struct Unfolding: ViewModifier {
+    @State var isNew: Bool
+    @State private var here = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(here || !isNew || still ? 1 : 0.94).opacity(here || !isNew ? 1 : 0)
+            .onAppear { withAnimation(Motion.unless(still)) { here = true } }
+    }
+}
+
+/// In place of a terminal that isn't there.
 private struct Stand<Action: View>: View {
-    /// Nil while it is on its way.
-    let symbol: String?
-    let title: LocalizedStringKey?
+    let symbol: String
+    let title: LocalizedStringKey
     let detail: String
     @ViewBuilder let action: Action
     var body: some View {
         GeometryReader { g in
             let y = g.size.height * 0.42
-            Group {
-                if let symbol { Emblem(symbol: symbol) } else { DotMark(size: 132, form: .connecting) }
-            }
-            .position(x: g.size.width / 2, y: y)
+            Emblem(symbol: symbol).position(x: g.size.width / 2, y: y)
             VStack(spacing: 8) {
-                if let title { Text(title).font(.title3.weight(.semibold)).foregroundStyle(Color.text) }
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Color.text)
                 Text(detail).font(.subheadline).foregroundStyle(Color.detail)
                 action.buttonStyle(Inked(wide: false)).padding(.top, 12)
             }
-            .multilineTextAlignment(.center).frame(maxWidth: 320).frame(height: 150, alignment: .top).position(x: g.size.width / 2, y: y + (symbol == nil ? 152 : 124))
+            .multilineTextAlignment(.center).frame(maxWidth: 320).frame(height: 150, alignment: .top).position(x: g.size.width / 2, y: y + 124)
         }
         .ignoresSafeArea()
     }

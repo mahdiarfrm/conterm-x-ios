@@ -13,7 +13,7 @@ struct FileBrowser: View {
     @State private var home: String?
     @State private var shown: URL?
     @State private var problems = Problems()
-    @State private var fetched: [Folder.Entry: Offer] = [:]
+    @State private var fetched: [Folder.Entry: Transfer] = [:]
     @AppStorage("filesHidden") private var hidden = false
     @AppStorage("filesOrder") private var order = Folder.Order.name
     @Environment(\.dismiss) private var dismiss
@@ -85,7 +85,7 @@ private struct FolderPage: View {
     let path: String
     let hidden: Bool
     let order: Folder.Order
-    @Binding var fetched: [Folder.Entry: Offer]
+    @Binding var fetched: [Folder.Entry: Transfer]
     let show: (URL) -> Void
     let type: ((String) -> Void)?
     @State private var folder: Folder?
@@ -100,12 +100,14 @@ private struct FolderPage: View {
                 row(e).listRowBackground(RowFill())
                     .contextMenu {
                         if let type { Button("Type Path in Terminal", systemImage: "terminal") { type(e.path) } }
-                        Button("Copy Path", systemImage: "document.on.document") { UIPasteboard.general.string = e.path }
+                        Button("Copy Path", systemImage: "document.on.document") { copy(e.path) }
                     }
             }
         }
         .modifier(Grouped())
-        .overlay { if entries.isEmpty { stand } }
+        .overlay { ZStack { if entries.isEmpty { stand.transition(.opacity) } }.moves(Motion.quick, with: entries.isEmpty) }
+        // Not for a search: what is typed is found at once.
+        .moves(with: order).moves(with: hidden).moves(with: folder == nil)
         .searchable(text: $search, prompt: "In This Folder")
         .autocorrectionDisabled().textInputAutocapitalization(.never)
         .refreshable { await read() }
@@ -120,19 +122,23 @@ private struct FolderPage: View {
         case .folder:
             NavigationLink(value: e.path) { Entry(title: Text(e.name), icon: { Image(systemName: "folder.fill") }, tail: {}) }
         case .file:
-            Button { touched(e) } label: { FileRow(entry: e, offer: fetched[e], show: show) }
+            Button { touched(e) } label: { FileRow(entry: e, transfer: fetched[e], show: show) }
         case .other:
             Entry(title: Text(e.name), detail: Text("Not a file"), icon: { Image(systemName: "gearshape") }, tail: {}).opacity(0.5)
         }
     }
 
     private func touched(_ e: Folder.Entry) {
-        let o = fetched[e] ?? Offer(.file(e.path), bytes: e.bytes, on: machine)
-        fetched[e] = o
-        switch o.state {
-        case .offered, .failed: o.fetch()
-        case .loading: o.stop()
-        case .here(let u): show(u)
+        let all = Transfers.shared
+        guard let t = fetched[e] else {
+            let t = all.fetch(e.path, bytes: e.bytes, changed: e.changed, on: machine.machine)
+            fetched[e] = t
+            return t.file.map(show) ?? ()
+        }
+        switch t.state {
+        case .offered, .paused, .stopped, .failed: all.start(t)
+        case .waiting, .running: all.pause(t)
+        case .done: if let u = t.file { show(u) } else { all.again(t) }
         }
     }
 
@@ -161,33 +167,36 @@ private struct FolderPage: View {
 
 private struct FileRow: View {
     let entry: Folder.Entry
-    let offer: Offer?
+    let transfer: Transfer?
     let show: (URL) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         Entry(title: Text(entry.name), detail: detail, icon: { Image(systemName: FileSymbol.of(entry.path)) }) {
-            switch offer?.state {
-            case .loading(let p):
-                ZStack {
-                    Circle().stroke(Color.text.opacity(0.15), lineWidth: 2.5)
-                    Circle().trim(from: 0, to: max(0.03, p)).stroke(Color.text, style: .init(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color.text).frame(width: 7, height: 7)
+            ZStack {
+                if let transfer, transfer.isActive || transfer.state == .paused {
+                    ProgressRing(fraction: transfer.fraction ?? 0, width: 2.5) {
+                        Image(systemName: transfer.isActive ? "pause.fill" : "play.fill").font(.system(size: 8, weight: .bold)).contentTransition(.symbolEffect(.replace))
+                    }
+                    .frame(width: 22, height: 22).transition(.swap)
+                } else {
+                    Image(systemName: symbol).font(.title3).contentTransition(.symbolEffect(.replace)).transition(.swap)
                 }
-                .frame(width: 22, height: 22).animation(.linear(duration: 0.2), value: p)
-            case .here: Image(systemName: "eye")
-            case .failed: Image(systemName: "arrow.clockwise")
-            case .offered, nil: Image(systemName: "arrow.down.circle").font(.title3)
             }
+            .animation(still ? .easeInOut(duration: 0.2) : Motion.pop, value: transfer?.state)
         }
         .lineLimit(1).truncationMode(.middle)
         // Fetched by a touch, it is shown by the same touch.
-        .onChange(of: offer?.state) { _, now in if case .here(let u) = now { show(u) } }
+        .onChange(of: transfer?.state) { _, now in if now == .done, let u = transfer?.file { show(u) } }
         .accessibilityHint(hint)
     }
+    private var symbol: String {
+        switch transfer?.state { case .done where transfer?.file != nil: "eye"; case .failed, .stopped, .done: "arrow.clockwise"; default: "arrow.down.circle" }
+    }
     private var detail: Text {
-        if case .failed(let why) = offer?.state { return Text(why) }
+        if case .failed(let why) = transfer?.state { return Text(why) }
         return Text(verbatim: entry.bytes.formatted(.byteCount(style: .file)) + " · " + entry.changed.formatted(.relative(presentation: .named)))
     }
     private var hint: LocalizedStringKey {
-        switch offer?.state { case .loading: "Stops the download"; case .here: "Shows the file"; default: "Downloads and shows the file" }
+        switch transfer?.state { case .waiting, .running: "Pauses the download"; case .paused: "Goes on with the download"; case .done: "Shows the file"; default: "Downloads and shows the file" }
     }
 }

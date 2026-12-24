@@ -17,14 +17,16 @@ struct Overview: View {
         /// The session's name, and its machine.
         var title: String?
         var note: String?
-        /// The group its tabs are in on the Mac.
-        var group: String?
+        /// The group that begins here, and a pane of each tab in it.
+        var group: SessionTab.Group?
+        var members: [String] = []
         /// A tab with several terminals.
         var split: String?
         var ref: SessionRef
         var cells: [Cell]
     }
-    struct Cell: Identifiable { var id: String, title: String, place: String? }
+    struct Cell: Identifiable { var id: String, title: String, place: String?, group: SessionTab.Group? }
+    @State private var editor = GroupEditor()
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -44,14 +46,16 @@ struct Overview: View {
         .coordinateSpace(.named(Self.space))
         .background { Ground() }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+        .names(editor)
         // An arrangement changed on the Mac is no event of its own.
         .onAppear { fleet.machines.forEach { $0.refresh() } }
     }
 
     private var list: some View {
-        ScrollView {
+        let parts = Self.parts(session, fleet)
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Self.parts(session, fleet)) { p in
+                ForEach(parts) { p in
                     if let h = p.heading { Text(h).font(.title3.weight(.semibold)).foregroundStyle(Color.text).lineLimit(1).padding(.top, 20).accessibilityAddTraits(.isHeader) }
                     if let t = p.title {
                         HStack(spacing: 6) {
@@ -60,9 +64,9 @@ struct Overview: View {
                         }
                         .font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 12).accessibilityAddTraits(.isHeader)
                     }
-                    if let g = p.group {
-                        Label(g, systemImage: "square.stack").font(.subheadline.weight(.semibold)).foregroundStyle(Color.text)
-                            .lineLimit(1).padding(.top, 16).accessibilityAddTraits(.isHeader)
+                    if let g = p.group, let m = fleet[p.ref.machine] {
+                        GroupHeading(group: g, panes: p.members, session: p.ref.session, machine: m, editor: editor)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).padding(.top, 10)
                     }
                     if let s = p.split { Text(s).font(.footnote.weight(.medium)).foregroundStyle(Color.detail).lineLimit(1).padding(.top, 10).accessibilityAddTraits(.isHeader) }
                     if let m = fleet[p.ref.machine] {
@@ -70,14 +74,18 @@ struct Overview: View {
                             ForEach(p.cells) { c in
                                 let here = p.ref == session.ref && c.id == session.pane
                                 Button { pick(p.ref, c.id) } label: { PaneCard(machine: m, cell: c, isHere: here, frames: frames) }
-                                    .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : []).id(c.id)
-                                    .contextMenu { Button("Copy Tab Link", systemImage: "link") { UIPasteboard.general.string = m.link(to: p.ref.session, pane: c.id) } }
+                                    .buttonStyle(Pressed()).accessibilityAddTraits(here ? .isSelected : []).id(c.id).transition(.swap)
+                                    .contextMenu {
+                                        GroupMenu(pane: c.id, group: c.group, session: p.ref.session, machine: m, editor: editor)
+                                        Button("Copy Tab Link", systemImage: "link") { copy(m.link(to: p.ref.session, pane: c.id)) }
+                                    }
                             }
                         }
                         .padding(.top, 10)
                     }
                 }
             }
+            .moves(with: parts.flatMap { [$0.id] + $0.cells.map(\.id) })
             .padding(.horizontal, Grid.margin).padding(.bottom, 32)
         }
     }
@@ -106,15 +114,15 @@ struct Overview: View {
     private static func parts(of tabs: [SessionTab], _ ref: SessionRef, _ m: MachineModel) -> [Part] {
         var all: [Part] = []
         for section in SessionLayout.sections(tabs) {
-            var group = section.name, joins = false
+            var group = section.group, joins = false
             for t in section.tabs {
                 let cells = t.tree.panes.map { p in
                     let title = m.title(of: p, in: t)
-                    return Cell(id: p, title: title, place: Program.place(m.panes[p], under: title))
+                    return Cell(id: p, title: title, place: Program.place(m.panes[p], under: title), group: t.group)
                 }
                 if cells.count == 1, joins { all[all.count - 1].cells += cells; continue }
                 joins = cells.count == 1
-                all.append(.init(id: "\(ref) \(t.id)", group: group, split: joins ? nil : String(localized: "\(t.title), \(cells.count) splits"), ref: ref, cells: cells))
+                all.append(.init(id: "\(ref) \(t.id)", group: group, members: section.tabs.map(\.id), split: joins ? nil : String(localized: "\(t.title), \(cells.count) splits"), ref: ref, cells: cells))
                 group = nil
             }
         }
@@ -178,7 +186,7 @@ private struct PaneCard: View {
             Glance(machine: machine, pane: cell.id)
                 .frame(height: 176).frame(maxWidth: .infinity)
                 .background(Color(uiColor: .terminal), in: shape).clipShape(shape)
-                .overlay { shape.strokeBorder(Color.text.opacity(isHere ? 0.9 : 0.14), lineWidth: isHere ? 2 : 0.5) }
+                .overlay { shape.strokeBorder(Color.text.opacity(isHere ? 0.9 : 0.14), lineWidth: isHere ? 2 : 0.5).moves(Motion.quick, with: isHere) }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Overview.space)) } action: { frames[cell.id] = $0 }
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
@@ -208,6 +216,8 @@ private struct Glance: View {
             let columns = Double(min(max(machine.panes[pane]?.size.cols ?? 54, 40), 90)), size = (g.size.width - 20) / columns / 0.602
             let rows = max(1, Int((g.size.height - 20) / (size * 1.2)))
             Text(text ?? "").font(.system(size: size, design: .monospaced)).foregroundStyle(Color.text.opacity(0.85))
+                // Only the first one fades in; later ones just are there.
+                .opacity(text == nil ? 0 : 1).animation(Motion.fade, value: text == nil)
                 .lineLimit(rows).fixedSize()
                 .padding(10).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
                 .task(id: machine.panes[pane]?.changed) {

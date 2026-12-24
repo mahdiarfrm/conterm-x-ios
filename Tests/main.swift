@@ -40,6 +40,11 @@ func layout() {
     s.added = nil; s.layout = Data((two + #","groups":[{"id":"W","name":"Work"},{"id":"P","name":"Personal"}]}"#).utf8)
     let g = SessionLayout.sections(SessionLayout.tabs(s, live: ["A", "B", "C", "D"]))
     check(g.map(\.name) == [nil, "Work", "Personal"] && g.map { $0.tabs.map(\.id) } == [["C"], ["B"], ["A", "D"]], "groups tabs as the Mac does", "\(g)")
+    func change(_ panes: [String]?, _ group: String?, _ name: String?) -> Cx.Regroup { .init(panes: panes, group: group, name: name) }
+    s.regroups = [change(["C"], "N", "New"), change(["A"], nil, nil), change(["B"], "P", "Personal"), change(nil, "P", "Home")]
+    let r = SessionLayout.sections(SessionLayout.tabs(s, live: ["A", "B", "C", "D"]))
+    check(r.map(\.name) == [nil, "Home", "New"] && r.map { $0.tabs.map(\.id) } == [["A"], ["B", "D"], ["C"]], "shows changes to groups the Mac has yet to save", "\(r)")
+    s.regroups = nil
     s.layout = Data((two + "}").utf8)
     t = SessionLayout.tabs(s, live: ["A", "B", "C", "D"])
     check(t.map(\.id) == ["A", "B", "C", "D"] && SessionLayout.sections(t).count == 1, "keeps the order when groups have no names")
@@ -77,18 +82,21 @@ func names() {
     defer { try? FileManager.default.removeItem(at: there) }
     var b = Cx.Request(op: .browse, id: pane); b.text = there.path
     let o = try await m.machine.open(); let shownOn = try await o.ask(b).text; o.close()
-    await until("\(way): a file is offered") { m.offers.count == 1 }
-    if let f = m.offers.first {
-        check(shownOn == "phone" && f.bytes == 3_000_000 && f.state == .offered, "\(way): and not fetched unasked")
-        f.fetch()
-        await until("\(way): it is fetched") { if case .here = f.state { true } else { false } }
-        if case .here(let u) = f.state { check((try? Data(contentsOf: u)) == content && u.lastPathComponent == there.lastPathComponent, "\(way): whole, under its name") }
-        m.decline(f)
-        if case .here(let u) = f.state { check(!FileManager.default.fileExists(atPath: u.path) && m.offers.isEmpty, "\(way): dismissed, it is gone") }
+    let all = Transfers.shared
+    all.machine = { $0 == m.id ? m.machine : nil }
+    await until("\(way): a file is offered") { all.front?.record.path == there.path }
+    if let f = all.front {
+        check(shownOn == "phone" && f.record.bytes == 3_000_000 && f.state == .offered && f.moved == 0, "\(way): and not fetched unasked")
+        all.start(f)
+        await until("\(way): it is fetched") { f.state == .done }
+        check(f.file.flatMap { try? Data(contentsOf: $0) } == content && f.file?.lastPathComponent == there.lastPathComponent, "\(way): whole, under its name")
+        all.dismiss(f)
+        check(all.front == nil && f.file != nil, "\(way): dismissed, it is kept")
+        let u = f.file
+        all.remove(f)
+        check(u.map { !FileManager.default.fileExists(atPath: $0.path) } == true && all.all.isEmpty, "\(way): removed, it is gone")
     }
-    let gone = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    do { try await m.download("/no/such file", to: gone) { _ in }; check(false, "\(way): a missing file") }
-    catch { check(error.localizedDescription.contains("not there") && !FileManager.default.fileExists(atPath: gone.path), "\(way): says when a file is missing", "\(error)") }
+    try await transfers(m, way)
 
     _ = try await m.split(pane, .vertical)
     let tab = try await m.newTab(in: id, like: pane)
@@ -97,6 +105,19 @@ func names() {
         let t = SessionLayout.tabs(s, live: Set(m.panes.keys))
         check(t.count == 2 && t[0].tree.panes.count == 2 && t[1].tree.panes == [tab ?? ""], "\(way): in their places", "\(t)")
     }
+    let work = SessionTab.Group(id: UUID().uuidString, name: "Work")
+    try await m.move([tab ?? ""], in: id, to: work)
+    await until("\(way): tab in a new group") { m.tabs[id]?.map(\.group) == [nil, work] && m.groups == [work] }
+    if let s = m.sessions.first(where: { $0.id == id }) {
+        let p = Fleet.split(.init(machine: m.id, session: s), m.tabs[id] ?? [], { _ in nil })
+        check(p.map(\.group) == [nil, work] && p.map(\.panes.count) == [2, 1] && !p[0].isWhole && Set(p.map(\.id)).count == 2, "\(way): the list has its tabs by group", "\(p)")
+        let one = Fleet.split(.init(machine: m.id, session: s), (m.tabs[id] ?? []).filter { $0.group != nil }, { _ in nil })
+        check(one.count == 1 && one[0].isWhole && one[0].group == work, "\(way): and whole when all are in one group")
+    }
+    try await m.rename(work, to: "Office")
+    await until("\(way): group renamed") { m.groups.map(\.name) == ["Office"] }
+    try await m.move([tab ?? ""], in: id, to: nil)
+    await until("\(way): out of the group") { m.tabs[id]?.count == 2 && m.groups.isEmpty }
     try await m.rename(id, to: "renamed")
     await until("\(way): renamed") { m.sessions.first { $0.id == id }?.name == "renamed" }
 
@@ -127,10 +148,14 @@ func names() {
     let big = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7 >> 2) })
     let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try big.write(to: f)
-    var last = 0.0
-    let paths = try await m.upload([("it's a photo.png", f), ("empty", URL(fileURLWithPath: "/dev/null"))]) { last = $0 }
-    check(paths.count == 2 && FileManager.default.contents(atPath: paths[0]) == big && last == 1, "\(way): sends a file", "\(paths)")
-    check(FileManager.default.contents(atPath: paths[1]) == Data(), "\(way): sends an empty file")
+    let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data().write(to: empty)
+    var paths: [String] = []
+    let batch = try await all.send([("it's a photo.png", f), ("empty", empty)], to: m.machine) { paths += $0 }
+    await until("\(way): files are sent") { batch.members.allSatisfy { $0.state == .done } }
+    check(paths.count == 2 && FileManager.default.contents(atPath: paths[0]) == big && batch.fraction == nil, "\(way): whole, and in their order", "\(paths)")
+    check(paths.last.flatMap { FileManager.default.contents(atPath: $0) } == Data(), "\(way): sends an empty file")
+    all.clear()
 
     // Back from the background, or on another network: at the first try.
     for n in 1...3 {
@@ -248,8 +273,11 @@ colours()
 motion()
 watching()
 terminals()
+keysAndPanes()
+finding()
 programs()
 filesAndPages()
+history()
 await welcome()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
