@@ -19,6 +19,7 @@ final class SurfaceRegistry: @unchecked Sendable {
     /// because libghostty adds tags faster than we adopt them.
     enum DecodedAction: Sendable {
         case render
+        case scrollbar(offset: Int)
         case setTitle(String)
         case pwd(String)
         case openURL(String)
@@ -110,6 +111,9 @@ final class SurfaceRegistry: @unchecked Sendable {
         switch action.tag {
         case GHOSTTY_ACTION_RENDER:
             return .render
+
+        case GHOSTTY_ACTION_SCROLLBAR:
+            return .scrollbar(offset: Int(action.action.scrollbar.offset))
 
         case GHOSTTY_ACTION_SET_TITLE:
             guard let t = action.action.set_title.title else { return nil }

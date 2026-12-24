@@ -163,6 +163,7 @@ final class TerminalSurfaceView: UIView {
         isUserInteractionEnabled = true
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
+        tap.delegate = self
         addGestureRecognizer(tap)
 
         // Scrollback by drag. libghostty has no idea a touch screen exists;
@@ -170,6 +171,7 @@ final class TerminalSurfaceView: UIView {
         // into them.
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
         pan.maximumNumberOfTouches = 2
+        pan.delegate = self
         addGestureRecognizer(pan)
 
         // Press and hold to select. A phone has no second button and no
@@ -178,6 +180,7 @@ final class TerminalSurfaceView: UIView {
         let press = UILongPressGestureRecognizer(target: self,
                                                  action: #selector(handleLongPress))
         press.minimumPressDuration = 0.4
+        press.delegate = self
         // The pan must lose to this one while a finger is held down, or a
         // selection drag scrolls the viewport out from under itself.
         pan.require(toFail: press)
@@ -186,6 +189,7 @@ final class TerminalSurfaceView: UIView {
         for (direction, by) in [(UISwipeGestureRecognizer.Direction.left, 1), (.right, -1)] {
             let swipe = UISwipeGestureRecognizer(target: self, action: by == 1 ? #selector(swipedLeft) : #selector(swipedRight))
             swipe.direction = direction
+            swipe.delegate = self
             // Up and down scrolls, so a pan is only for what isn't a swipe.
             pan.require(toFail: swipe)
             addGestureRecognizer(swipe)
@@ -199,6 +203,9 @@ final class TerminalSurfaceView: UIView {
         let width = UIScreen.main.bounds.width
         controller = SurfaceController(view: self, app: app,
                                        fontSize: fontSize ?? Self.defaultFontSize(forWidth: width))
+        // After the surface, whose layer the handles go over.
+        selection = SelectionControl(view: self)
+        controller?.onActivity = { [weak self] in self?.selection?.touch() }
     }
 
     @available(*, unavailable)
@@ -222,7 +229,7 @@ final class TerminalSurfaceView: UIView {
         // read-only, unlike NSView's), and that sublayer does not
         // participate in Auto Layout — without this it keeps whatever
         // size it had when the renderer attached it, which is nothing.
-        for sublayer in layer.sublayers ?? [] {
+        for sublayer in layer.sublayers ?? [] where !(sublayer.delegate is UIView) {
             sublayer.frame = layer.bounds
             sublayer.contentsScale = contentScaleFactor
         }
@@ -233,6 +240,7 @@ final class TerminalSurfaceView: UIView {
             // has already changed size, so waiting for the renderer thread
             // shows the old contents stretched for a beat.
             if resized { controller.drawNow() } else { controller.markNeedsDisplay() }
+            if resized { selection?.touch() }
         }
     }
 
@@ -244,7 +252,9 @@ final class TerminalSurfaceView: UIView {
                 controller?.updateSize()
                 controller?.setVisible(true)
                 controller?.markNeedsDisplay()
+                selection?.touch()
             } else {
+                selection?.leave()
                 controller?.setVisible(false)
                 stopDisplayLink()
             }
@@ -298,7 +308,7 @@ final class TerminalSurfaceView: UIView {
         // A tap on a highlighted terminal means "done with that", the way it
         // does in every other iOS text view. Only then does it mean "type".
         if controller?.hasSelection == true {
-            controller?.clearSelection()
+            MainActor.assumeIsolated { selection?.clear() }
             return
         }
         MainActor.assumeIsolated { placeCursor(at: tap.location(in: self)) }
@@ -319,7 +329,7 @@ final class TerminalSurfaceView: UIView {
         }
         controller.click(at: point)
         // Two in a row are a double click, which selects a word.
-        if controller.hasSelection { presentEditMenu(at: point) }
+        if controller.hasSelection { selection?.selected() }
     }
 
     func moveCursor(by n: Int) {
@@ -331,44 +341,65 @@ final class TerminalSurfaceView: UIView {
 
     // MARK: - Selection
 
-    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
-
-    /// Where the selection gesture started, so the menu can be anchored to it
-    /// rather than to wherever the finger happened to stop.
-    private var selectionAnchor: CGPoint = .zero
+    private(set) lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    private(set) var selection: SelectionControl?
 
     @objc private func handleLongPress(_ press: UILongPressGestureRecognizer) {
         MainActor.assumeIsolated {
             let point = press.location(in: self)
             switch press.state {
             case .began:
-                // The keyboard would cover the thing being selected, and
-                // raising it on a gesture that is explicitly not typing is
-                // the wrong reflex.
-                dismissKeyboard()
-                selectionAnchor = point
-                controller?.beginSelection(at: point)
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                selection?.beginWord(at: point, with: press)
             case .changed:
-                controller?.extendSelection(to: point)
+                selection?.follow()
             case .ended:
-                controller?.endSelection()
-                presentEditMenu(at: selectionAnchor)
+                selection?.end()
+                if controller?.hasSelection != true { presentEditMenu(at: point) }
             case .cancelled, .failed:
-                controller?.endSelection()
+                selection?.end()
             default:
                 break
             }
         }
     }
 
-    /// Shown whether or not anything is selected. With a selection the menu
-    /// leads with Copy; without one it is still the only route to Paste,
-    /// which is the more valuable half on a device where typing is the
-    /// expensive part.
+    /// The part of the view that neither the keyboard nor the status bar
+    /// covers.
+    var visible: CGRect {
+        guard let window else { return bounds }
+        let safe = window.safeAreaInsets, keyboard = window.keyboardLayoutGuide.layoutFrame
+        let top = max(bounds.minY, convert(CGPoint(x: 0, y: safe.top), from: window).y)
+        var bottom = bounds.maxY
+        if keyboard.height > safe.bottom + 1 {
+            // The view keeps its height and goes on under the keyboard and
+            // the row of keys over it.
+            bottom = min(bottom, convert(CGPoint(x: 0, y: keyboard.minY - 64), from: window).y)
+        }
+        return bottom > top ? CGRect(x: bounds.minX, y: top, width: bounds.width, height: bottom - top) : bounds
+    }
+
+    /// Without a selection it is still the only route to Paste, which is the
+    /// more valuable half on a device where typing is the expensive part.
     private func presentEditMenu(at point: CGPoint) {
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil,
                                                               sourcePoint: point))
+    }
+
+    func presentSelectionMenu() {
+        guard let selection else { return }
+        let place = MenuPlace(beside: selection.covered, in: visible)
+        let c = UIEditMenuConfiguration(identifier: nil, sourcePoint: place.point)
+        c.preferredArrowDirection = switch place.side {
+        case .above: .down
+        case .below: .up
+        case .within: .automatic
+        }
+        editMenu.presentEditMenu(with: c)
+    }
+
+    func selectEverything() {
+        controller?.selectAll()
+        selection?.selected()
     }
 
     /// Paste whatever is on the pasteboard, from the accessory row's key or
@@ -389,7 +420,7 @@ final class TerminalSurfaceView: UIView {
     func copySelection() -> Bool {
         guard let text = controller?.selectedText, !text.isEmpty else { return false }
         UIPasteboard.general.string = text
-        controller?.clearSelection()
+        selection?.clear()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
     }
@@ -421,6 +452,7 @@ final class TerminalSurfaceView: UIView {
             case .began:
                 lastPanY = 0
                 flickVelocity = 0
+                selection?.scrolled()
                 controller?.movePointer(to: pan.location(in: self))
             case .changed:
                 // In the window: the view itself may move with the finger.
@@ -542,8 +574,7 @@ extension TerminalSurfaceView {
         switch c {
         case "c": copySelection()
         case "v": pasteFromPasteboard()
-        case "a": controller?.selectAll()
-        case "k": control(.keyboardL, "l")
+        case "a": selectEverything()
         default: _ = onCommand?(c)
         }
     }
@@ -558,6 +589,7 @@ extension TerminalSurfaceView {
         }
         return true
     }
+    func clearScreen() { control(.keyboardL, "l") }
     private func control(_ usage: UIKeyboardHIDUsage, _ letter: String) {
         guard let controller, var key = TerminalKeyMap.press(usage, mods: GHOSTTY_MODS_CTRL, text: letter) else { return }
         controller.send(key: key)
@@ -705,13 +737,28 @@ extension TerminalSurfaceView: UIEditMenuInteractionDelegate {
             items.append(UIAction(title: "Select All",
                                   image: UIImage(systemName: "selection.pin.in.out")) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.controller?.selectAll()
-                    self.presentEditMenu(at: self.selectionAnchor)
+                    self?.selectEverything()
                 }
             })
             return UIMenu(children: items)
         }
+    }
+
+    nonisolated func editMenuInteraction(_ interaction: UIEditMenuInteraction, willPresentMenuFor configuration: UIEditMenuConfiguration,
+                                         animator: any UIEditMenuInteractionAnimating) {
+        MainActor.assumeIsolated { selection?.menuIsUp = true }
+    }
+    nonisolated func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                                         animator: any UIEditMenuInteractionAnimating) {
+        MainActor.assumeIsolated { selection?.menuIsUp = false }
+    }
+}
+
+// MARK: - Touches on the handles
+
+extension TerminalSurfaceView: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !(touch.view is SelectionHandles)
     }
 }
 
@@ -745,6 +792,6 @@ extension TerminalSurfaceView {
     }
 
     override func selectAll(_ sender: Any?) {
-        MainActor.assumeIsolated { controller?.selectAll() }
+        MainActor.assumeIsolated { selectEverything() }
     }
 }

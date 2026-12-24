@@ -38,10 +38,42 @@ import SwiftUI
     for _ in 0..<5000 { held.deleted(1) }
     check(!held.text(held.length - 1..<held.length).isEmpty, "and still does after a long delete")
 
+    selecting()
+
     typealias Side = ArrowKey.Side
     check(ArrowKey.side(.init(width: 3, height: -4), was: nil) == nil, "the middle of the arrow key is no arrow")
     check(ArrowKey.side(.init(width: 3, height: -14), was: nil) == .up && ArrowKey.side(.init(width: -20, height: 2), was: .up) == .left, "its sides are")
     check(ArrowKey.side(.init(width: 20, height: 22), was: .right) == .right && ArrowKey.side(.init(width: 20, height: 40), was: .right) == .down, "a diagonal doesn't waver")
+}
+
+private func selecting() {
+    let grid = CellGrid(origin: .init(x: 12, y: 4), cell: .init(width: 10, height: 20), columns: 40, rows: 10)
+    typealias Edge = CellGrid.Edge
+    check(grid.edge(at: .init(x: 36, y: 30)) == Edge(row: 1, column: 2) && grid.edge(at: .init(x: 38, y: 30)) == Edge(row: 1, column: 3), "a point has the nearest edge of its row")
+    check(grid.edge(at: .init(x: -50, y: -50)) == Edge(row: 0, column: 0) && grid.edge(at: .init(x: 900, y: 900)) == Edge(row: 9, column: 40), "one outside has one that is shown")
+    check((0...40).allSatisfy { c in [false, true].allSatisfy { n in
+        let p = grid.pointer(at: .init(row: 3, column: c), nudged: n), part = (p.x - 12) / 10
+        return Int(part) == min(c, 39) && (part - part.rounded(.down) >= 0.6) == (c == 40) && p.y == 74
+    } }, "the pointer is in the cell after an edge, and at the end of a row in the last")
+    check(grid.pointer(at: .init(row: 0, column: 5)) != grid.pointer(at: .init(row: 0, column: 5), nudged: true), "and can move there without leaving")
+
+    let one = SelectionSpan(offset: 46, length: 4, startsAbove: false, columns: 40, rows: 10)
+    check(one.start == Edge(row: 1, column: 6) && one.end == Edge(row: 1, column: 11), "a selection has two edges", "\(one)")
+    let long = SelectionSpan(offset: 0, length: 409, startsAbove: true, columns: 40, rows: 10)
+    check(long.start == nil && long.end == nil, "none where it is scrolled out")
+    check(SelectionSpan(offset: 0, length: 39, startsAbove: false, columns: 40, rows: 10).end == Edge(row: 0, column: 40), "one may be after the last cell")
+    check(one.side(at: .init(row: 1, column: 6), columns: 40) == .start && one.side(at: .init(row: 1, column: 11), columns: 40) == .end, "a handle that went past the other is the other")
+    let next = SelectionSpan(offset: 40, length: 3, startsAbove: false, columns: 40, rows: 10)
+    check(next.side(at: .init(row: 0, column: 40), columns: 40) == .start, "the end of a row is the start of the next")
+
+    let visible = CGRect(x: 0, y: 0, width: 400, height: 600)
+    let over = MenuPlace(beside: .init(x: 100, y: 200, width: 50, height: 40), in: visible), under = MenuPlace(beside: .init(x: 0, y: 20, width: 400, height: 300), in: visible)
+    check(over.side == .above && over.point == .init(x: 125, y: 200) && under.side == .below && under.point == .init(x: 200, y: 320), "the menu is over a selection, and under one at the top", "\(over) \(under)")
+    check(MenuPlace(beside: visible, in: visible).side == .within, "and in one that fills the screen")
+    check(EdgeScroll.speed(at: 10, from: 300, in: visible) > EdgeScroll.speed(at: 30, from: 300, in: visible) && EdgeScroll.speed(at: 30, from: 300, in: visible) > 0
+        && EdgeScroll.speed(at: 590, from: 300, in: visible) < 0, "at an edge the history goes by, faster further out")
+    check(EdgeScroll.speed(at: 300, from: 100, in: visible) == 0 && EdgeScroll.speed(at: 10, from: 12, in: visible) == 0, "but not for a handle that is only touched there")
+    check(SelectedText.holds("one\ntwo\n12s", in: " one \ntwo\n13s") && !SelectedText.holds("one\ntwo", in: "three\nfour") && SelectedText.holds("  \n", in: "x"), "a selection goes with most of its text")
 }
 
 func filesAndPages() {

@@ -21,6 +21,10 @@ final class SurfaceController {
     /// The remote reported a title (OSC 0/2).
     var onTitle: ((String) -> Void)?
 
+    /// Something was written, typed or scrolled, which may move or end a
+    /// selection.
+    var onActivity: (() -> Void)?
+
     private(set) var handle: ghostty_surface_t?
     private unowned let view: TerminalSurfaceView
 
@@ -64,6 +68,9 @@ final class SurfaceController {
         }
         self.handle = handle
         SurfaceRegistry.shared.register(self, handle: handle)
+        // Only a size set by an action outlives a change of the config, which
+        // is how light and dark are switched.
+        performBindingAction("set_font_size:\(fontSize)")
     }
 
     func close() {
@@ -90,6 +97,7 @@ final class SurfaceController {
             ghostty_surface_write_output(handle, base, raw.count)
         }
         bytesWritten += data.count
+        onActivity?()
         Ghostty.log.info("wrote \(data.count)B total=\(self.bytesWritten)")
     }
 
@@ -121,11 +129,13 @@ final class SurfaceController {
         text.withCString { ptr in
             ghostty_surface_text(handle, ptr, UInt(strlen(ptr)))
         }
+        onActivity?()
     }
 
     func send(key: ghostty_input_key_s) {
         guard let handle else { return }
         _ = ghostty_surface_key(handle, key)
+        onActivity?()
     }
 
     /// Paste, with bracketed-paste markers — which is what makes a paste
@@ -161,6 +171,7 @@ final class SurfaceController {
             if stroke.shift { raw |= GHOSTTY_MODS_SHIFT.rawValue }
             typeOne(scalar, stroke: stroke, mods: ghostty_input_mods_e(raw))
         }
+        onActivity?()
     }
 
     private func typeOne(_ scalar: UnicodeScalar,
@@ -257,40 +268,135 @@ final class SurfaceController {
                       as: UTF8.self)
     }
 
-    /// Begin a selection at a point in view coordinates.
-    ///
-    /// Selection is libghostty's, driven through the mouse events the desktop
-    /// uses, so word and line snapping, highlighting and scrollback-aware
-    /// extension all come from the engine. A touch is a left button: press
-    /// here, move to extend, release to finish.
-    func beginSelection(at point: CGPoint) {
-        guard let handle else { return }
-        movePointer(to: point, mods: selecting)
-        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_PRESS,
-                                         GHOSTTY_MOUSE_LEFT, selecting)
+    /// The selected text and where the part of it is that is shown. The span
+    /// is nil when none is.
+    var selection: (text: String, span: SelectionSpan?)? {
+        guard let handle else { return nil }
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_selection(handle, &text) else { return nil }
+        defer { ghostty_surface_free_text(handle, &text) }
+        let string = text.text.map { String(decoding: UnsafeRawBufferPointer(start: $0, count: Int(text.text_len)), as: UTF8.self) } ?? ""
+        let (columns, rows) = gridSize
+        guard text.tl_px_x >= 0, columns > 0, rows > 0 else { return (string, nil) }
+        let offset = Int(text.offset_start), last = offset + Int(text.offset_len)
+        // One that begins above is told as beginning in the first cell. It
+        // has more text than there is from that cell on.
+        let isAbove = offset == 0 && read(.init(x: 0, y: 0), .init(x: last % columns, y: last / columns)) { $0.text_len } != text.text_len
+        return (string, .init(offset: offset, length: Int(text.offset_len), startsAbove: isAbove, columns: columns, rows: rows))
     }
 
-    /// Extend an in-progress selection to a point in view coordinates.
-    func extendSelection(to point: CGPoint) {
-        movePointer(to: point, mods: selecting)
+    /// Text between two cells, counted from the first one shown.
+    private func read<T>(_ from: Cell, _ to: Cell, _ body: (ghostty_text_s) -> T) -> T? {
+        guard let handle else { return nil }
+        var s = ghostty_selection_s()
+        s.top_left = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(from.x), y: UInt32(from.y))
+        s.bottom_right = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(to.x), y: UInt32(to.y))
+        s.rectangle = false
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(handle, s, &text) else { return nil }
+        defer { ghostty_surface_free_text(handle, &text) }
+        return body(text)
     }
+
+    private var left = padding
+    /// Where the cells are in the view.
+    var grid: CellGrid? {
+        guard let handle else { return nil }
+        let size = ghostty_surface_size(handle), scale = view.contentScaleFactor
+        let cell = CGSize(width: CGFloat(size.cell_width_px) / scale, height: CGFloat(size.cell_height_px) / scale)
+        guard cell.width > 0, cell.height > 0, size.columns > 1, size.rows > 0 else { return nil }
+        // The lower edge of some row; the space over the first is less than
+        // one of them high.
+        var x = 0.0, y = 0.0, w = 0.0, h = 0.0
+        ghostty_surface_ime_point(handle, &x, &y, &w, &h)
+        // Told as less than none right after going to a selection that doesn't
+        // begin with its row.
+        if let x = read(.init(x: 0, y: 0), .init(x: 0, y: 0), { $0.tl_px_x }), x >= 0 { left = x }
+        return .init(origin: .init(x: left, y: CGFloat(y).truncatingRemainder(dividingBy: cell.height)), cell: cell, columns: Int(size.columns), rows: Int(size.rows))
+    }
+
+    /// Select the word or the link at a point, and by words until the end.
+    ///
+    /// Selection is libghostty's, driven through the mouse events the desktop
+    /// uses, so words, highlighting and an anchor that goes with the text all
+    /// come from the engine. This is a double click that isn't let go.
+    func beginSelection(at point: CGPoint) {
+        takePointer(to: point)
+        button(GHOSTTY_MOUSE_PRESS)
+        button(GHOSTTY_MOUSE_PRESS)
+    }
+
+    /// Take the button down at one end of the selection, so that a drag moves
+    /// the other. False when that end can't be had.
+    func holdSelection(at side: SelectionSpan.Side) -> Bool {
+        if press(at: side) { return true }
+        // Only what is shown can be clicked: go there, and back again.
+        guard let from = scrollOffset, let row = lastSelectedRow else { return false }
+        performBindingAction(side == .start ? "scroll_to_selection" : "scroll_to_row:\(from + row)")
+        defer { performBindingAction("scroll_to_row:\(from)") }
+        return press(at: side)
+    }
+    private func press(at side: SelectionSpan.Side) -> Bool {
+        guard let grid, let span = selection?.span, let e = side == .start ? span.start : span.end else { return false }
+        takePointer(to: grid.pointer(at: e))
+        button(GHOSTTY_MOUSE_PRESS)
+        return true
+    }
+    /// Counted from the first row shown, also when it is below the last.
+    private var lastSelectedRow: Int? {
+        guard let handle else { return nil }
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_selection(handle, &text) else { return nil }
+        defer { ghostty_surface_free_text(handle, &text) }
+        return text.tl_px_x < 0 ? nil : (Int(text.offset_start) + Int(text.offset_len)) / max(1, gridSize.columns)
+    }
+
+    func dragSelection(to point: CGPoint) { movePointer(to: point, mods: GHOSTTY_MODS_SHIFT) }
 
     /// Finish the selection. What is highlighted stays highlighted.
     func endSelection() {
-        guard let handle else { return }
-        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_RELEASE,
-                                         GHOSTTY_MOUSE_LEFT, selecting)
+        // Let go with nothing selected it would be a click.
+        if hasSelection { button(GHOSTTY_MOUSE_RELEASE) } else { clickNothing() }
     }
 
-    /// Drop the selection. A press and release without movement is how
-    /// libghostty clears one.
+    /// Drop the selection.
     func clearSelection() {
-        guard let handle, ghostty_surface_has_selection(handle) else { return }
-        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_PRESS,
-                                         GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
-        _ = ghostty_surface_mouse_button(handle, GHOSTTY_MOUSE_RELEASE,
-                                         GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+        if hasSelection { clickNothing() }
     }
+
+    /// A click that neither the program nor the prompt hears of: a drag that
+    /// returns to where it began.
+    private func clickNothing() {
+        guard let grid else { return }
+        let home = grid.pointer(at: .init(row: 0, column: 0))
+        takePointer(to: home)
+        button(GHOSTTY_MOUSE_PRESS)
+        dragSelection(to: grid.pointer(at: .init(row: 0, column: 1)))
+        dragSelection(to: home)
+        button(GHOSTTY_MOUSE_RELEASE)
+    }
+
+    /// Bring the pointer to a point, with no click before to add one to.
+    ///
+    /// With shift the mouse is the terminal's, also when a program has asked
+    /// for it, but its moves only while a button is down: hence that first. A
+    /// deep press is the one thing that forgets the clicks so far.
+    private func takePointer(to point: CGPoint) {
+        guard let handle else { return }
+        button(GHOSTTY_MOUSE_PRESS)
+        dragSelection(to: point)
+        ghostty_surface_mouse_pressure(handle, 2, 1)
+        ghostty_surface_mouse_pressure(handle, 0, 0)
+    }
+    private func button(_ state: ghostty_input_mouse_state_e) {
+        guard let handle else { return }
+        _ = ghostty_surface_mouse_button(handle, state, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_SHIFT)
+    }
+
+    /// The first row shown, counted from the oldest.
+    private(set) var scrollOffset: Int?
+    /// Through the history only: a program is not told, unlike by a wheel.
+    func scroll(rows: Int) { performBindingAction("scroll_page_lines:\(rows)") }
 
     func selectAll() {
         performBindingAction("select_all")
@@ -298,10 +404,6 @@ final class SurfaceController {
 
     /// Whether the program in the terminal has asked for the mouse.
     var isMouseCaptured: Bool { handle.map(ghostty_surface_mouse_captured) ?? false }
-
-    /// With shift the mouse is the terminal's, also when a program has asked
-    /// for it: a press and hold selects text everywhere.
-    private var selecting: ghostty_input_mods_e { isMouseCaptured ? GHOSTTY_MODS_SHIFT : GHOSTTY_MODS_NONE }
 
     /// Move libghostty's pointer to a point in view coordinates. In points,
     /// unlike a scroll: libghostty applies the scale to a position itself.
@@ -384,6 +486,7 @@ final class SurfaceController {
         // Bit 0 of ghostty's ScrollMods is `precision`.
         mods |= 1
         ghostty_surface_mouse_scroll(handle, Double(dx) * scale, Double(dy) * scale, mods)
+        onActivity?()
     }
 
     // MARK: - Geometry
@@ -481,6 +584,9 @@ final class SurfaceController {
         switch action {
         case .render:
             markNeedsDisplay()
+        case .scrollbar(let offset):
+            scrollOffset = offset
+            onActivity?()
         case .setTitle(let title):
             onTitle?(title)
         case .openURL(let url):

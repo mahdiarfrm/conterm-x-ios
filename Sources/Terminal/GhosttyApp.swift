@@ -167,6 +167,9 @@ extension Ghostty {
             // Room at the rounded corner so text isn't flush with it.
             "window-padding-x = 12",
             "window-padding-y = 4",
+            // A program could ask for shift too, and would then be sent the
+            // touches that select text.
+            "mouse-shift-capture = never",
         ]
 
         private static func write(_ contents: String) -> URL? {
