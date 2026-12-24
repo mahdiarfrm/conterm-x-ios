@@ -67,10 +67,16 @@ extension Swarm {
     func draw(_ c: inout GraphicsContext, at o: CGPoint, dark: Bool, landing: [CGPoint] = []) {
         let balls = (dark ? Self.onDark : Self.onLight).map { c.resolve($0) }, scale = c.environment.displayScale
         for d in dots(around: o, landing: landing) {
+            // Grey on white is fainter than the same grey on black.
+            let light = min(1, dark ? d.brightness : pow(d.brightness, 0.68))
+            if d.relief < 1 {
+                c.opacity = light * (1 - d.relief)
+                c.fill(Path(ellipseIn: CGRect(x: d.x - d.radius, y: d.y - d.radius, width: 2 * d.radius, height: 2 * d.radius)), with: .color(white: dark ? 0.95 : 0.12))
+            }
+            guard d.relief > 0 else { continue }
             let r = d.radius * DotBall.swell
             guard let ball = zip(Self.sides, balls).first(where: { CGFloat($0.0) >= 2 * r * scale })?.1 ?? balls.last else { continue }
-            // Grey on white is fainter than the same grey on black.
-            c.opacity = min(1, dark ? d.brightness : pow(d.brightness, 0.68))
+            c.opacity = light * d.relief
             c.draw(ball, in: CGRect(x: d.x - r, y: d.y - r, width: 2 * r, height: 2 * r))
         }
         c.opacity = 1
