@@ -10,9 +10,9 @@ leave the app. It is derived from
 It isn't in the App Store: [sideload the IPA](#install) or [build it](#build)
 from source. Requires iOS or iPadOS 26 or later.
 
-| | | | |
-|---|---|---|---|
-| <img src="docs/assets/iphone-welcome.png" alt="Welcome"> | <img src="docs/assets/iphone-home.png" alt="Sessions"> | <img src="docs/assets/iphone-terminal.png" alt="A terminal"> | <img src="docs/assets/iphone-panel.png" alt="The session's terminals and actions"> |
+| | | | | |
+|---|---|---|---|---|
+| <img src="docs/assets/iphone-welcome.png" alt="Welcome"> | <img src="docs/assets/iphone-home.png" alt="Sessions"> | <img src="docs/assets/iphone-palette.png" alt="The palette"> | <img src="docs/assets/iphone-terminal.png" alt="A terminal"> | <img src="docs/assets/iphone-panel.png" alt="The session's terminals and actions"> |
 
 ## Features
 
