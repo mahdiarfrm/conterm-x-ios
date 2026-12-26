@@ -17,8 +17,9 @@ from source. Requires iOS or iPadOS 26 or later.
 ## Features
 
 - **Sessions.** Those of all your machines in one list, named after what their
-  agent's chat is about: the ones waiting for you first, then your tab groups,
-  and the rest by whether they work, are done or are plain shells. Switch
+  agent's chat is about, in your tab groups and with the ungrouped ones last.
+  What waits for you is marked, in its row, its group's heading and on the
+  terminal itself, and comes first in its group. Switch
   machines at the top, and tap the chosen one to add or change them; a session
   with several terminals opens at the one you tap.
 - **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits

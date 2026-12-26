@@ -8,8 +8,6 @@ struct Said {
     let showsMachine: Bool
     /// Nil for the whole session.
     var part: Fleet.Part?
-    /// Where the heading over it doesn't say.
-    var showsGroup = false
 
     private var panes: [Cx.PaneInfo] {
         if let part, !part.isWhole { return part.panes.compactMap { model?.panes[$0] } }
@@ -32,7 +30,7 @@ struct Said {
     var first: Cx.PaneInfo? { panes.first { $0.agent == agent && $0.agent != nil } ?? panes.first { $0.running == true } ?? panes.first }
     /// Each of its terminals, when there are several.
     var others: [Cx.PaneInfo] { panes.count > 1 ? panes : [] }
-    var isWorking: Bool { Fleet.Group(agent) == .working }
+    var state: Fleet.Group { .init(agent) }
     var changed: Double? { panes.compactMap(\.changed).max() }
     private var failed: Bool { panes.contains { $0.running != true && ($0.exitCode ?? 0) != 0 } }
     /// A failed command first, then what was printed last. An older server
@@ -50,7 +48,6 @@ struct Said {
     var place: String? {
         var parts: [String] = []
         if let p = SessionLayout.folder(first?.cwd ?? item.session.cwd), p.localizedCaseInsensitiveCompare(name) != .orderedSame { parts.append(p) }
-        if showsGroup, let g = part?.group { parts.append(g.name) }
         if showsMachine, let model { parts.append(model.machine.name) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -76,7 +73,7 @@ private struct Age: View {
 struct SessionRow: View {
     let said: Said
     /// What moves the row; its last line changes too often for that.
-    private var shape: [String] { [said.name, said.place ?? "", said.isWorking ? "works" : ""] }
+    private var shape: [String] { [said.name, said.place ?? "", "\(said.state)"] }
 
     var body: some View {
         HStack(spacing: Grid.gap) {
@@ -85,8 +82,17 @@ struct SessionRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
                     Spacer(minLength: 0)
-                    if said.isWorking { Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail).transition(.swap) }
-                    else { Age(since: said.changed).transition(.opacity) }
+                    switch said.state {
+                    case .waiting: NeedsYou().transition(.swap)
+                    case .working: Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail).transition(.swap)
+                    case .done:
+                        HStack(spacing: 5) {
+                            Age(since: said.changed)
+                            Image(systemName: said.state.symbol).font(.footnote).foregroundStyle(said.state.tint).accessibilityLabel(Text(said.state.title))
+                        }
+                        .transition(.swap)
+                    case .idle: Age(since: said.changed).transition(.opacity)
+                    }
                 }
                 if let p = said.place { Text(p).font(.footnote).foregroundStyle(Color.detail) }
                 if let l = said.last { l.font(.caption.monospaced()).foregroundStyle(Color.detail).contentTransition(.opacity) }
@@ -98,6 +104,27 @@ struct SessionRow: View {
         .moves(with: shape)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// Beside whatever waits for an answer: a row in words, a heading with how
+/// many it has.
+struct NeedsYou: View {
+    var count: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "exclamationmark.bubble.fill").symbolEffect(.bounce, options: .nonRepeating, value: arrived)
+            if let count { Text(count, format: .number).monospacedDigit().contentTransition(.numericText()) } else { Text("Needs you") }
+        }
+        .font(.caption.weight(.semibold)).foregroundStyle(.orange).lineLimit(1).fixedSize()
+        .padding(.horizontal, 8).frame(height: 22)
+        .background(.orange.opacity(0.16), in: .capsule)
+        .onAppear { arrived = !still }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count.map { Text("\($0) waiting for you") } ?? Text("Needs you"))
+    }
+    @State private var arrived = false
 }
 
 /// The terminals of a session, to go to one of them at once.

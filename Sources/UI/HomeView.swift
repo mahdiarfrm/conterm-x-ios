@@ -318,13 +318,13 @@ struct HomeView: View {
     /// One after the other, headers and notices too: a list moves them to
     /// their new places by itself.
     private enum Line: Identifiable {
-        case offline, tailnet, notice(MachineModel), header(Fleet.Heading), row(Fleet.Part, inGroup: Bool, isFirst: Bool, isLast: Bool), nothing
+        case offline, tailnet, notice(MachineModel), header(Fleet.Heading, waiting: Int, isOnly: Bool), row(Fleet.Part, isFirst: Bool, isLast: Bool), nothing
         var id: AnyHashable {
             switch self {
             case .offline: "offline"; case .tailnet: "tailnet"; case .nothing: "nothing"
-            case .notice(let m): m.id; case .row(let p, _, _, _): p.id
+            case .notice(let m): m.id; case .row(let p, _, _): p.id
             // Its name can change while it stays the same one.
-            case .header(.tabs(let m, let id, _)): "\(m) \(id)"; case .header(let h): h
+            case .header(.tabs(let m, let id, _), _, _): "\(m) \(id)"; case .header(let h, _, _): h
             }
         }
     }
@@ -335,9 +335,8 @@ struct HomeView: View {
         if tailnet.offline { all.append(.offline) } else { all += away.map(Line.notice) }
         let groups = fleet.parts(on: only)
         for (h, parts) in groups {
-            all.append(.header(h))
-            let inGroup = if case .tabs = h { true } else { false }
-            for (n, p) in parts.enumerated() { all.append(.row(p, inGroup: inGroup, isFirst: n == 0, isLast: n == parts.count - 1)) }
+            all.append(.header(h, waiting: parts.count { $0.state == .waiting }, isOnly: groups.count == 1))
+            for (n, p) in parts.enumerated() { all.append(.row(p, isFirst: n == 0, isLast: n == parts.count - 1)) }
         }
         if groups.isEmpty, away.isEmpty, !tailnet.offline { all.append(.nothing) }
         return all
@@ -399,17 +398,19 @@ struct HomeView: View {
 
     @ViewBuilder private func show(_ line: Line) -> some View {
         switch line {
-        case .header(let h):
-            Group {
+        case .header(let h, let waiting, let isOnly):
+            HStack(spacing: 8) {
                 switch h {
-                case .state(let g): Text(g.title)
+                case .ungrouped: Text(isOnly ? "Sessions" : "Other").contentTransition(.opacity)
                 case .tabs(let m, let id, let name):
                     if let m = fleet[m] { GroupHeading(group: .init(id: id, name: name), machine: m, editor: editor).frame(height: 18) }
                 }
+                if waiting > 0 { NeedsYou(count: waiting).transition(.swap) }
             }
+            .moves(Motion.pop, with: waiting)
             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.detail)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
-        case .row(let p, let inGroup, let isFirst, let isLast): row(p, inGroup, isFirst, isLast)
+        case .row(let p, let isFirst, let isLast): row(p, isFirst, isLast)
         case .notice(let m): MachineNotice(model: m).padding(.top, 12)
         case .offline: Notice("You’re Offline", detail: "Sessions come back with the network.") { Image(systemName: "wifi.slash") }.padding(.top, 12)
         case .tailnet: TailnetNotice(tailnet: tailnet).padding(.top, 12)
@@ -456,12 +457,12 @@ struct HomeView: View {
         .frame(maxWidth: 420).padding(.horizontal, Grid.margin)
     }
 
-    private func said(_ p: Fleet.Part, _ inGroup: Bool) -> Said {
-        .init(item: p.item, model: fleet[p.item.machine], showsMachine: fleet.machines.count > 1 && only == nil, part: p, showsGroup: !inGroup)
+    private func said(_ p: Fleet.Part) -> Said {
+        .init(item: p.item, model: fleet[p.item.machine], showsMachine: fleet.machines.count > 1 && only == nil, part: p)
     }
 
-    private func row(_ part: Fleet.Part, _ inGroup: Bool, _ isFirst: Bool, _ isLast: Bool) -> some View {
-        let item = part.item, waits = part.state == .waiting, said = said(part, inGroup)
+    private func row(_ part: Fleet.Part, _ isFirst: Bool, _ isLast: Bool) -> some View {
+        let item = part.item, waits = part.state == .waiting, said = said(part)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 // Part of a session opens at its own terminal.

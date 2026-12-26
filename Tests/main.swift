@@ -114,6 +114,15 @@ func names() {
         let one = Fleet.split(.init(machine: m.id, session: s), (m.tabs[id] ?? []).filter { $0.group != nil }, { _ in nil })
         check(one.count == 1 && one[0].isWhole && one[0].group == work, "\(way): and whole when all are in one group")
     }
+    if let s = m.sessions.first(where: { $0.id == id }) {
+        let part = { (g: Fleet.Group, at: Double) in
+            var s = s
+            s.updated = .init(timeIntervalSince1970: at)
+            return Fleet.Part(item: .init(machine: m.id, session: s), group: work, tabs: [], isWhole: true, state: g)
+        }
+        let order = Fleet.sorted([part(.idle, 9), part(.working, 5), part(.waiting, 1), part(.working, 7)])
+        check(order.map(\.state) == [.waiting, .working, .working, .idle] && order[1].item.session.updated > order[2].item.session.updated, "\(way): who waits is first in its group")
+    }
     try await m.rename(work, to: "Office")
     await until("\(way): group renamed") { m.groups.map(\.name) == ["Office"] }
     try await m.move([tab ?? ""], in: id, to: nil)

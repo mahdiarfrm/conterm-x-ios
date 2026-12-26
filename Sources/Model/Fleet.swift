@@ -156,26 +156,28 @@ final class Fleet {
         var panes: [String] { isWhole && tabs.isEmpty ? item.session.panes : tabs.flatMap(\.tree.panes) }
         var id: String { "\(item.machine) \(item.session.id) \(isWhole ? "" : group?.id ?? "-")" }
     }
-    enum Heading: Hashable { case state(Group), tabs(machine: UUID, id: String, name: String) }
+    enum Heading: Hashable { case tabs(machine: UUID, id: String, name: String), ungrouped }
 
-    /// Who waits comes first, wherever it is; then the tab groups of the Mac
-    /// app, and by its state what is in none.
+    /// The tab groups of the Mac app, then what is in none. An agent that
+    /// waits stays where its tab is, at the top of its group.
     func parts(on machine: UUID? = nil) -> [(Heading, [Part])] {
-        var by: [Heading: [Part]] = [:], order: [Heading] = [.state(.waiting)]
+        var by: [Heading: [Part]] = [:], order: [Heading] = []
         for m in machines where machine == nil || m.id == machine {
             order += m.groups.map { .tabs(machine: m.id, id: $0.id, name: $0.name) }
             let names = Dictionary(m.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
             for s in m.sessions {
                 for p in Self.split(.init(machine: m.id, session: s), m.tabs[s.id] ?? [], { m.panes[$0]?.agent }) {
                     let tabs = p.group.map { Heading.tabs(machine: m.id, id: $0.id, name: names[$0.id] ?? $0.name) }
-                    by[p.state == .waiting ? .state(.waiting) : tabs ?? .state(p.state), default: []].append(p)
+                    by[tabs ?? .ungrouped, default: []].append(p)
                 }
             }
         }
-        order += [.state(.working), .state(.done), .state(.idle)]
-        return order.compactMap { h in
-            by[h].map { (h, $0.sorted { $0.state == $1.state ? $0.item.session.updated > $1.item.session.updated : $0.state.rawValue < $1.state.rawValue }) }
-        }
+        order.append(.ungrouped)
+        return order.compactMap { h in by[h].map { (h, Self.sorted($0)) } }
+    }
+
+    nonisolated static func sorted(_ parts: [Part]) -> [Part] {
+        parts.sorted { $0.state == $1.state ? $0.item.session.updated > $1.item.session.updated : $0.state.rawValue < $1.state.rawValue }
     }
 
     static func split(_ item: Item, _ tabs: [SessionTab], _ agent: (String) -> Cx.Agent?) -> [Part] {

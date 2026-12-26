@@ -60,7 +60,6 @@ struct GroupHeading: View {
     }
     init(group: SessionTab.Group, machine: MachineModel, editor: GroupEditor) {
         self.group = group; self.machine = machine; self.editor = editor
-        // Those that wait stand under another heading, and are in it too.
         tabs = machine.sessions.compactMap { s in
             let its = (machine.tabs[s.id] ?? []).filter { $0.group?.id == group.id }.map(\.id)
             return its.isEmpty ? nil : (s.id, its)
