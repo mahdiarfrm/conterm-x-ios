@@ -17,6 +17,8 @@ final class MachineModel: Identifiable {
             return s
         }
     }
+    /// What it is, as its server says, or else as its name tells.
+    private(set) var kind = MachineKind.other
     /// The machines of the panes that run on another than this.
     private(set) var hosts: [String: String] = [:]
     @ObservationIgnored weak var fleet: Fleet?
@@ -170,6 +172,10 @@ final class MachineModel: Identifiable {
         let c = try await machine.open()
         defer { c.close() }
         let sessions = try await c.ask(.init(op: .sessions)).sessions ?? []
+        if kind == .other {
+            let said = (try? await c.ask(.init(op: .server)))?.server?.kind ?? .other
+            kind = said == .other ? MachineKind(name: machine.name) ?? .other : said
+        }
         let list = try await c.ask(.init(op: .list))
         var q = Cx.Request(op: .block)
         q.block = .init(.list)
