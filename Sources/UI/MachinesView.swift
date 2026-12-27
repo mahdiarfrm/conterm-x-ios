@@ -38,6 +38,14 @@ struct MachineList: View {
                 }
             }
             .listRowBackground(RowFill())
+            if fleet.canAddFound {
+                Section {
+                    Toggle("Add My Machines", isOn: Binding(get: { fleet.addsFound }, set: { fleet.addsFound = $0 }))
+                } footer: {
+                    Text("Adds each machine that is signed in to Tailscale as you and open to your devices. One you remove stays away.")
+                }
+                .listRowBackground(RowFill())
+            }
             OfferedMachines(fleet: fleet)
             if tailnet.phase != .off { TailscaleSignIn(tailnet: tailnet) }
         }
@@ -63,7 +71,7 @@ struct MachineList: View {
     private func mark(_ m: MachineModel) -> some View {
         ZStack {
             switch m.state {
-            case .ready: Image(systemName: "desktopcomputer").transition(.swap)
+            case .ready: Image(systemName: m.kind.symbol).transition(.swap)
             case .connecting: DotMark(size: 26, form: .connecting).transition(.swap)
             case .lost: Image(systemName: "exclamationmark.triangle").transition(.swap)
             }
@@ -100,7 +108,7 @@ struct OfferedMachines: View {
             Section {
                 ForEach(fleet.offered, id: \.name) { m in
                     Button { withAnimation(Motion.unless(still)) { fleet.add(m) }; added() } label: {
-                        Entry(title: Text(m.name)) { Image(systemName: "desktopcomputer") } tail: { Image(systemName: "plus") }
+                        Entry(title: Text(m.name)) { Image(systemName: (MachineKind(name: m.name) ?? .other).symbol) } tail: { Image(systemName: "plus") }
                     }
                     .tint(.primary)
                     .accessibilityLabel("Add \(m.name)")

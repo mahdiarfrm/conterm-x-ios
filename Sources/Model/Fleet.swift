@@ -16,8 +16,11 @@ final class Fleet {
     /// Goes up when connections were dropped and may be made again.
     private(set) var reconnects = 0
 
-    init(file: URL = .applicationSupportDirectory.appendingPathComponent("machines.json"), tailnet: Tailnet = .shared) {
-        self.file = file; self.tailnet = tailnet
+    init(file: URL = .applicationSupportDirectory.appendingPathComponent("machines.json"), tailnet: Tailnet = .shared,
+         defaults: UserDefaults = .standard) {
+        self.file = file; self.tailnet = tailnet; self.defaults = defaults
+        addsFound = defaults.bool(forKey: Self.addsKey)
+        removed = Set(defaults.stringArray(forKey: Self.removedKey) ?? [])
         if let d = try? Data(contentsOf: file), let all = try? JSONDecoder().decode([Machine].self, from: d) {
             machines = all.map(MachineModel.init)
             machines.forEach { $0.fleet = self }
@@ -31,6 +34,7 @@ final class Fleet {
         path.start(queue: .main)
         tailnet.changed = { [weak self] in
             guard let self, active else { return }
+            lookForNew()
             // Signed in, who couldn't be reached may be; signed out, all go
             // another way.
             let lost = tailnet.isLost, again = machines.filter { m in
@@ -63,7 +67,7 @@ final class Fleet {
         guard on != active else { return }
         active = on
         // The node first, so that machines wait for it and don't go round it.
-        if on { tailnet.resume(); machines.forEach { $0.start() }; reconnects += 1 }
+        if on { tailnet.resume(); machines.forEach { $0.start() }; reconnects += 1; lookForNew() }
         else { machines.forEach { $0.stop() } }
     }
 
@@ -85,6 +89,7 @@ final class Fleet {
 
     func remove(_ m: MachineModel) {
         m.stop()
+        if case .tailscale(let name, _) = m.machine.way { removed.insert(Self.short(name)) }
         machines.removeAll { $0 === m }
         if case .ssh(let l) = m.machine.way { try? KeyStore.shared.delete(for: l.id) }
         write()
@@ -105,7 +110,7 @@ final class Fleet {
         defer { looking = false }
         if tailnet.phase == .running {
             let all = await tailnet.open()
-            if !Task.isCancelled { found = all }
+            if !Task.isCancelled { found = all; addFound() }
             return
         }
         let asking = machines.map { m in Task { await m.others() } }
@@ -114,12 +119,44 @@ final class Fleet {
         if !Task.isCancelled { found = all }
     }
 
-    func add(_ m: Cx.MachineInfo) { save(.init(name: m.name, way: .tailscale(name: m.name, port: TCPLink.port))) }
+    func add(_ m: Cx.MachineInfo) {
+        removed.remove(Self.short(m.name))
+        save(.init(name: m.name, way: .tailscale(name: m.name, port: TCPLink.port)))
+    }
+
+    /// Adds the user's machines on the tailnet as they are found. Only this
+    /// device's own node says whose a machine is, so what other machines name
+    /// waits for a tap.
+    var addsFound: Bool {
+        didSet {
+            defaults.set(addsFound, forKey: Self.addsKey)
+            if addsFound { addFound() }
+        }
+    }
+    var canAddFound: Bool { tailnet.phase == .running }
+    /// Taken out by the user, these don't come back by themselves.
+    @ObservationIgnored private var removed: Set<String> { didSet { defaults.set(removed.sorted(), forKey: Self.removedKey) } }
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let addsKey = "addsFoundMachines", removedKey = "removedMachines"
+
+    /// In front or newly on the tailnet: who has come since.
+    private func lookForNew() {
+        guard addsFound, canAddFound, !looking else { return }
+        Task { await look() }
+    }
+
+    private func addFound() {
+        guard addsFound, canAddFound else { return }
+        for m in offered where !removed.contains(Self.short(m.name)) { add(m) }
+    }
+
+    nonisolated private static func short(_ s: String) -> String {
+        Tailnet.plain(s.lowercased().split(separator: ".").first.map(String.init) ?? s)
+    }
 
     /// The open ones, each once, without those that are here by their short
     /// or full name.
     nonisolated static func offered(_ found: [Cx.MachineInfo], besides have: [Machine]) -> [Cx.MachineInfo] {
-        func short(_ s: String) -> String { Tailnet.plain(s.lowercased().split(separator: ".").first.map(String.init) ?? s) }
         var seen = Set(have.compactMap { m in if case .tailscale(let n, _) = m.way { short(n) } else { nil } })
         return found.map { var m = $0; m.name = Tailnet.plain(m.name); return m }.filter { $0.open && seen.insert(short($0.name)).inserted }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

@@ -78,6 +78,8 @@ func tailnetNames() {
     fleet.add(studio)
     let m = fleet.machines[0]
     await until("tailnet: one tap adds and connects it") { m.state == .ready }
+    check(m.kind != .other, "tailnet: its server says what it is", "\(m.kind)")
+    try await addsFound(t)
     fleet.setActive(false)
 
     func why(_ name: String) async -> String { do { try await Machine(name: "", way: Machine.tailscale(name)!).open().close(); return "connected" } catch { return error.localizedDescription } }
@@ -270,4 +272,31 @@ func footprint() -> Double {
     m.stop()
     await again.signOut()
     check(again.phase == .off, "real: signs out")
+}
+
+/// Only the user's own open machines come by themselves, and one that was
+/// removed doesn't.
+@MainActor func addsFound(_ t: Tailnet) async throws {
+    let name = "addsFound." + UUID().uuidString, defaults = UserDefaults(suiteName: name)!, file = scratch(), changed = t.changed
+    defer { t.changed = changed; defaults.removePersistentDomain(forName: name) }
+    func names(_ f: Fleet) -> [String] { f.machines.map(\.machine.name).sorted() }
+
+    let first = Fleet(file: file, tailnet: t, defaults: defaults)
+    first.setActive(true)
+    await first.look()
+    check(first.machines.isEmpty, "adding by itself: off until it is asked for")
+    first.addsFound = true
+    check(names(first) == ["mini", "studio"], "adding by itself: the user's open ones only", "\(names(first))")
+    if let mini = first.machines.first(where: { $0.machine.name == "mini" }) { first.remove(mini) }
+    await first.look()
+    check(names(first) == ["studio"], "adding by itself: a removed one stays away")
+    first.setActive(false)
+
+    let next = Fleet(file: file, tailnet: t, defaults: defaults)
+    next.setActive(true)
+    await until("adding by itself: looks when it comes to the front") { !next.found.isEmpty }
+    check(next.addsFound && names(next) == ["studio"], "adding by itself: remembers both", "\(names(next))")
+    if let mini = next.offered.first(where: { $0.name == "mini" }) { next.add(mini) }
+    check(names(next) == ["mini", "studio"], "adding by itself: a tap brings it back")
+    next.setActive(false)
 }
