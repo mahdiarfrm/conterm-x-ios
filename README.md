@@ -93,7 +93,8 @@ Conterm X has to be installed on it.
 **Tailscale** is built in. Choose **Sign in with Tailscale**; the Tailscale app
 isn't needed, and no VPN is set up. On the computer, turn on **Open to my devices
 over Tailscale** in Settings → Machines, or run `cx tailscale on`. Your open
-computers then show up in the app. If the Tailscale app is already connected on
+computers then show up in the app, and **Add My Machines** under Machines adds
+them by itself. If the Tailscale app is already connected on
 the device, a machine can also be added by its name.
 
 `cx tailscale qr` on the computer shows a code; **Scan a Code**, at the
