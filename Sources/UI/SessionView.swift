@@ -58,6 +58,7 @@ struct SessionView: View {
             }
             .task(id: machine.revision) { await model.load() }
             .onChange(of: shown, initial: true) { _, s in attach(s) }
+            .onChange(of: shown.filter { machine.runner(of: $0) != nil }) { attach(shown) }
             .onChange(of: machine.wanted[ref.session]) { model.goToWanted() }
             .onChange(of: fleet.reconnects) { model.restart(shown) }
             .onChange(of: phase) { _, p in if p == .background { model.leave() } }
@@ -88,7 +89,7 @@ struct SessionView: View {
             .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
             .onChange(of: photos) { _, p in if !p.isEmpty { photos = []; send(p) } }
             .sheet(isPresented: $browsing) {
-                FileBrowser(machine: machine, start: model.pane.flatMap(machine.folder(of:)), type: isBlock ? nil : { path in
+                FileBrowser(machine: there, start: model.pane.flatMap(machine.folder(of:)), type: isBlock ? nil : { path in
                     guard let p = model.pane else { return }
                     type([path], in: model.model(p))
                 })
@@ -179,12 +180,12 @@ struct SessionView: View {
 
     private var terminal: some View {
         shell.overlay {
-            if isOpening, !isBlock {
+            if isOpening, !isBlock, model.unknownHost == nil {
                 let pane = model.pane.map(model.model)
                 // Comes and goes with its terminal.
                 ZStack {
-                    Opening(model: pane, machine: machine) {
-                        if machine.state != .ready { machine.retry() }
+                    Opening(model: pane, machine: there) {
+                        for m in [machine, there] where m.state != .ready { m.retry() }
                         if pane == nil { Task { await model.load() } } else { model.restart(shown) }
                     }
                     .id(model.pane == model.first ? nil : model.pane).transition(Paging(still: still) { model.goesOn ? 1 : -1 })
@@ -195,17 +196,21 @@ struct SessionView: View {
         }
     }
     private var isBlock: Bool { model.pane.map(model.isBlock) ?? false }
+    /// The machine that the pane in use runs on.
+    private var there: MachineModel { model.pane.flatMap(machine.runner(of:)) ?? machine }
     private var isOpening: Bool { model.pane != nil && model.tab != nil || model.problem == nil && !isEmpty }
     /// An empty session that stays empty says so in the end.
     private var isEmpty: Bool { model.pane == nil && model.loaded && (model.hadTerminals || waited) }
 
     @ViewBuilder private var shell: some View {
         if let pane = model.pane, model.tab != nil, isBlock, width != .regular {
-            BlockScreen(machine: machine, id: pane, onSwipe: { swiped($0, from: pane) }, onFocus: {}).id(pane)
+            BlockScreen(machine: there, id: pane, onSwipe: { swiped($0, from: pane) }, onFocus: {}).id(pane)
+        } else if let h = model.unknownHost, width != .regular {
+            Unknown(host: h, fleet: fleet)
         } else if let pane = model.pane, let tab = model.tab {
             Raised(pane: model.model(pane), tree: width == .regular ? tab.tree : .pane(pane)) {
                 if width == .regular {
-                    PaneTreeView(tree: tab.tree, model: model)
+                    PaneTreeView(tree: tab.tree, model: model, fleet: fleet)
                 } else {
                     ZStack { PaneView(model: model.model(pane)).id(pane).transition(Paging(still: still) { model.goesOn ? 1 : -1 }) }
                         // Under all terminals it is put in place, and grows from there.
@@ -213,7 +218,7 @@ struct SessionView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !isBlock { KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab) }
+                if !isBlock, model.unknownHost == nil { KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab) }
             }
         } else if let p = model.problem {
             Stand(symbol: "exclamationmark.triangle", title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
@@ -289,7 +294,7 @@ struct SessionView: View {
     private func send(_ files: [(String, URL)]) async throws {
         guard let pane = model.pane, !files.isEmpty else { return }
         let m = model.model(pane)
-        sent = try await Transfers.shared.send(files.map { (name: $0.0, url: $0.1) }, to: machine.machine) { type($0, in: m) }
+        sent = try await Transfers.shared.send(files.map { (name: $0.0, url: $0.1) }, to: machine.asked(for: pane).machine) { type($0, in: m) }
     }
     private func type(_ paths: [String], in m: PaneModel) {
         for p in paths.map({ MachineModel.quoted($0) + " " }) {
@@ -317,12 +322,15 @@ struct PaneView: View {
 struct PaneTreeView: View {
     let tree: PaneTree
     let model: SessionModel
+    let fleet: Fleet
     var body: some View {
         switch tree {
         case .pane(let id):
             Group {
                 if model.isBlock(id) {
-                    BlockScreen(machine: model.machine, id: id, onSwipe: { _ in }, onFocus: { if model.pane != id { model.pane = id } })
+                    BlockScreen(machine: model.machine.runner(of: id) ?? model.machine, id: id, onSwipe: { _ in }, onFocus: { if model.pane != id { model.pane = id } })
+                } else if model.machine.runner(of: id) == nil {
+                    Unknown(host: model.machine.host(of: id) ?? "", fleet: fleet)
                 } else { PaneView(model: model.model(id)) }
             }
             .id(id)
@@ -336,9 +344,9 @@ struct PaneTreeView: View {
                 let first = ((across ? g.size.width : g.size.height) - 1) * f
                 let layout = across ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
-                    PaneTreeView(tree: a, model: model).frame(width: across ? first : nil, height: across ? nil : first)
+                    PaneTreeView(tree: a, model: model, fleet: fleet).frame(width: across ? first : nil, height: across ? nil : first)
                     Rectangle().fill(.separator).frame(width: across ? 1 : nil, height: across ? nil : 1)
-                    PaneTreeView(tree: b, model: model)
+                    PaneTreeView(tree: b, model: model, fleet: fleet)
                 }
             }
         }
@@ -355,6 +363,21 @@ private struct Unfolding: ViewModifier {
         content
             .scaleEffect(here || !isNew || still ? 1 : 0.94).opacity(here || !isNew ? 1 : 0)
             .onAppear { withAnimation(Motion.unless(still)) { here = true } }
+    }
+}
+
+/// In place of a terminal on a machine that isn't among those here. The user
+/// adds it: a server's word is not enough to connect to another machine.
+private struct Unknown: View {
+    let host: String
+    let fleet: Fleet
+    @State private var adding = false
+    var body: some View {
+        let name = SessionLink(machine: host, session: "").machine
+        Stand(symbol: "desktopcomputer.trianglebadge.exclamationmark", title: "On Another Machine", detail: String(localized: "This runs on \(name). Add it to your machines to use it here.")) {
+            Button("Add \(name)") { adding = true }
+        }
+        .sheet(isPresented: $adding) { MachineEditor(machine: nil, fleet: fleet, host: host) }
     }
 }
 

@@ -20,6 +20,7 @@ final class Fleet {
         self.file = file; self.tailnet = tailnet
         if let d = try? Data(contentsOf: file), let all = try? JSONDecoder().decode([Machine].self, from: d) {
             machines = all.map(MachineModel.init)
+            machines.forEach { $0.fleet = self }
         }
         // From Wi-Fi to cellular, or the VPN going up: what is open is dead
         // and won't say so for minutes.
@@ -75,6 +76,7 @@ final class Fleet {
     func save(_ m: Machine) {
         if let old = self[m.id] { old.update(m) } else {
             let new = MachineModel(m)
+            new.fleet = self
             machines.append(new)
             if active { new.start() }
         }
@@ -166,7 +168,7 @@ final class Fleet {
             order += m.groups.map { .tabs(machine: m.id, id: $0.id, name: $0.name) }
             let names = Dictionary(m.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
             for s in m.sessions {
-                for p in Self.split(.init(machine: m.id, session: s), m.tabs[s.id] ?? [], { m.panes[$0]?.agent }) {
+                for p in Self.split(.init(machine: m.id, session: s), m.tabs[s.id] ?? [], { m.info($0)?.agent }) {
                     let tabs = p.group.map { Heading.tabs(machine: m.id, id: $0.id, name: names[$0.id] ?? $0.name) }
                     by[tabs ?? .ungrouped, default: []].append(p)
                 }

@@ -10,9 +10,9 @@ struct Said {
     var part: Fleet.Part?
 
     private var panes: [Cx.PaneInfo] {
-        if let part, !part.isWhole { return part.panes.compactMap { model?.panes[$0] } }
+        if let part, !part.isWhole { return part.panes.compactMap { model?.info($0) } }
         let order = model?.tabs[item.session.id].map { $0.flatMap(\.tree.panes) } ?? item.session.panes
-        return order.compactMap { model?.panes[$0] }
+        return order.compactMap { model?.info($0) }
     }
     var name: String {
         // A few of its terminals: the session, or the one there is.

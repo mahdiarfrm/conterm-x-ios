@@ -8,7 +8,18 @@ final class MachineModel: Identifiable {
 
     private(set) var machine: Machine
     private(set) var state = State.connecting
-    private(set) var sessions: [Cx.SessionInfo] = []
+    /// As the server lists them. It knows nothing of agents on other machines.
+    private var listed: [Cx.SessionInfo] = []
+    var sessions: [Cx.SessionInfo] {
+        hosts.isEmpty ? listed : listed.map { s in
+            var s = s
+            s.agent = ([s.agent] + (s.hosts ?? [:]).keys.map { info($0)?.agent }).compactMap(\.self).min { Fleet.Group($0).rawValue < Fleet.Group($1).rawValue }
+            return s
+        }
+    }
+    /// The machines of the panes that run on another than this.
+    private(set) var hosts: [String: String] = [:]
+    @ObservationIgnored weak var fleet: Fleet?
     private(set) var panes: [String: Cx.PaneInfo] = [:]
     /// Those that are no terminals, and how often each has changed.
     private(set) var blocks: [String: BlockInfo] = [:]
@@ -23,11 +34,11 @@ final class MachineModel: Identifiable {
     private(set) var revision = 0
     nonisolated let id: UUID
 
-    func name(of s: Cx.SessionInfo) -> String { Program.name(of: s, s.panes.compactMap { panes[$0] }) }
+    func name(of s: Cx.SessionInfo) -> String { Program.name(of: s, s.panes.compactMap(info)) }
     /// What runs in a pane, or the name the user gave its tab.
     func title(of pane: String, in tab: SessionTab) -> String {
         if tab.named, tab.tree.panes.count == 1 { return tab.title }
-        return blocks[pane]?.name ?? Program.title(panes[pane]) ?? tab.title
+        return block(pane)?.name ?? Program.title(info(pane)) ?? tab.title
     }
     /// The terminal to show when a session is opened next.
     private(set) var wanted: [String: String] = [:]
@@ -166,7 +177,8 @@ final class MachineModel: Identifiable {
             s.layout = kept[s.id]?.layout
             return (s.id, SessionLayout.tabs(s, live: live))
         }, uniquingKeysWith: { $1 })
-        self.sessions = sessions
+        hosts = sessions.reduce(into: [:]) { all, s in if s.host == nil { all.merge(s.hosts ?? [:]) { a, _ in a } } }
+        listed = sessions
         panes = Dictionary((list.panes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         blocks = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         saved = Set(list.saved ?? [])
@@ -206,13 +218,21 @@ final class MachineModel: Identifiable {
         return s
     }
     /// Where a pane is: what is opened from it begins there.
-    func folder(of pane: String) -> String? { panes[pane]?.cwd ?? blocks[pane]?.state["folder"]?.text }
+    func folder(of pane: String) -> String? { info(pane)?.cwd ?? block(pane)?.state["folder"]?.text }
     func newTab(in session: String, like pane: String?) async throws -> String? {
         var r = Cx.Request(op: .tab)
-        r.sessionID = session; r.cwd = pane.flatMap(folder(of:))
+        r.sessionID = session; r.cwd = pane.flatMap { hosts[$0] == nil ? folder(of: $0) : nil }
         return try await ask(r).pane
     }
     func split(_ pane: String, _ axis: Cx.Axis) async throws -> String? {
+        if hosts[pane] != nil {
+            let far = try asked(for: pane)
+            var r = Cx.Request(op: .new)
+            r.elsewhere = true; r.cwd = far.folder(of: pane)
+            guard let new = try await far.ask(r).pane else { return nil }
+            try await place(new, from: far, beside: pane, axis)
+            return new
+        }
         var r = Cx.Request(op: .split, id: pane)
         r.axis = axis
         return try await ask(r).pane
@@ -245,6 +265,7 @@ final class MachineModel: Identifiable {
     /// The end of what is on a terminal. An older server sends its whole
     /// history with it.
     func screen(_ pane: String, last: Int) async throws -> String {
+        if hosts[pane] != nil { return try await asked(for: pane).screen(pane, last: last) }
         if blocks[pane] != nil { return try await view(of: pane).text(last: last) }
         let c = try await machine.open()
         defer { c.close() }
@@ -260,15 +281,23 @@ final class MachineModel: Identifiable {
     /// The text and then return, apart: together an agent takes them for
     /// something pasted.
     func answer(_ text: String, in pane: String) async throws {
+        if hosts[pane] != nil { return try await asked(for: pane).answer(text, in: pane) }
         var r = Cx.Request(op: .send, id: pane); r.device = Self.device
         if !text.isEmpty { r.text = text; try await ask(r); try await Task.sleep(for: .milliseconds(80)) }
         r.text = "\r"
         try await ask(r)
     }
     /// The terminal in it whose agent wants an answer.
-    func waiting(in s: Cx.SessionInfo) -> String? { s.panes.first { panes[$0]?.agent?.phase == .attention } }
-    func end(_ session: String) async throws { try await ask(.init(op: .end, id: session)) }
-    func close(pane: String) async throws { try await ask(.init(op: .kill, id: pane)) }
+    func waiting(in s: Cx.SessionInfo) -> String? { s.panes.first { info($0)?.agent?.phase == .attention } }
+    func end(_ session: String) async throws {
+        let far = listed.first { $0.id == session }?.hosts ?? [:]
+        try await ask(.init(op: .end, id: session))
+        try await endFar(far)
+    }
+    func close(pane: String) async throws {
+        if hosts[pane] != nil { return try await closeFar(pane) }
+        try await ask(.init(op: .kill, id: pane))
+    }
 
     /// As one word of a shell.
     nonisolated static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }

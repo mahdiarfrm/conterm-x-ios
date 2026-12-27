@@ -51,14 +51,24 @@ final class SessionModel {
     }
 
     func model(_ pane: String) -> PaneModel {
-        if let m = models[pane] { return m }
-        let m = PaneModel(pane, on: machine, app: app)
+        let on = machine.runner(of: pane)
+        // The machine it runs on may be added while this is open.
+        if let m = models[pane], on == nil || m.machine === on { return m }
+        models[pane]?.stop()
+        let m = PaneModel(pane, on: on ?? machine, app: app)
+        m.isFar = on !== machine
+        m.onEnd = { [weak self] in if let self, machine.host(of: pane) != nil { Task { await self.machine.leavePlace(of: pane) } } }
         models[pane] = m
         return m
     }
 
     /// Whether it is something else than a terminal.
-    func isBlock(_ pane: String) -> Bool { machine.blocks[pane] != nil }
+    func isBlock(_ pane: String) -> Bool { machine.block(pane) != nil }
+    /// Where the pane in use runs, when that machine isn't among those here.
+    var unknownHost: String? {
+        guard let pane, let h = machine.host(of: pane), machine.runner(of: pane) == nil else { return nil }
+        return h
+    }
     var tab: SessionTab? { tabs.first { $0.tree.panes.contains(pane ?? "") } }
     /// Every pane in order, for swiping through them.
     var order: [String] { tabs.flatMap(\.tree.panes) }
@@ -96,7 +106,7 @@ final class SessionModel {
     /// Attaches the panes on the screen and lets go of the others.
     func show(_ shown: Set<String>) {
         for (id, m) in models where !shown.contains(id) { m.stop() }
-        for id in shown where !isBlock(id) { model(id).start() }
+        for id in shown where !isBlock(id) && machine.runner(of: id) != nil { model(id).start() }
     }
     func leave() { models.values.forEach { $0.stop() } }
     func restart(_ shown: Set<String>) { leave(); show(shown) }

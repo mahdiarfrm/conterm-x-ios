@@ -118,6 +118,8 @@ struct MachineEditor: View {
     var ssh = false
     /// Fills in the machine of a code. It is added only when the user says so.
     var link: MachineLink?
+    /// Fills in a machine as another one calls it, such as `ts://studio`.
+    var host: String?
     var saved: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var way = 0
@@ -269,8 +271,18 @@ struct MachineEditor: View {
         return m
     }
 
+    /// The name it has there stays its name: a session finds it by that, also
+    /// when this device needs another address.
+    private func name(after host: String) {
+        if host.hasPrefix(Tailscale.scheme) { way = 0; typed = String(host.dropFirst(Tailscale.scheme.count)); return }
+        way = 1
+        let parts = host.split(separator: "@", maxSplits: 1).map(String.init)
+        if parts.count > 1 { login.username = parts[0] }
+        login.hostname = parts.last ?? ""
+        name = SessionLink(machine: host, session: "").machine
+    }
     private func fill() {
-        guard let machine else { way = ssh ? 1 : 0; link.map(take); return }
+        guard let machine else { way = ssh ? 1 : 0; link.map(take); host.map(name(after:)); return }
         name = machine.name
         switch machine.way {
         case .tailscale(let n, let p): way = 0; typed = p == TCPLink.port ? n : "\(n):\(p)"

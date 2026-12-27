@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 CX_HELPERS=${CX_HELPERS:-$PWD/../conterm-x/.build/debug}
 [[ -x $CX_HELPERS/cxd ]] || { echo "set CX_HELPERS to a folder with cx and cxd"; exit 2; }
 bash scripts/catalyst.sh test
-D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home/.config/conterm-x/blocks $D/a $D/b $D/ssh
+D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home/.config/conterm-x/blocks $D/a $D/b $D/c $D/ssh
 trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; sleep 0.3; [[ $D == /tmp/cxi.* ]] && rm -rf "$D"' EXIT
 cp ../conterm-x/Resources/blocks/files.lua $D/home/.config/conterm-x/blocks/
 # Pairing needs the real thing for its other end.
@@ -32,7 +32,7 @@ serve() { # folder, who, port, helpers
     env -i HOME=$D/home CX_INIT=$D/home/.config/conterm-x/init.lua PATH=/usr/bin:/bin SHELL=/bin/zsh CX_SOCKET=$D/$1/s CX_TAILSCALE=$D/tailscale-$2 CX_TAILNET_PORT=$3 CX_TAILNET_SELF=1 CX_IDLE_EXIT=120 CX_PAIR_PORT=$(($3 + 10)) CX_TAILNET_HELPER="$NODE" \
         "${4:-$CX_HELPERS}/cxd" 2> $D/$1/log & PIDS+=($!)
 }
-P=$((20000 + RANDOM % 20000)); serve a 7 $P; serve b 8 $((P + 1))
+P=$((20000 + RANDOM % 20000)); serve a 7 $P; serve b 8 $((P + 1)); serve c 7 $((P + 4))
 OLD=(); if [[ -n ${CX_OLD_HELPERS:-} ]]; then mkdir $D/o; serve o 7 $((P + 3)) "$CX_OLD_HELPERS"; OLD=(CX_TEST_OLD=$((P + 3))); fi
 for k in host client; do ssh-keygen -q -t ed25519 -f $D/ssh/$k -N '' -C test; done
 cp $D/ssh/client.pub $D/ssh/authorized_keys
@@ -40,5 +40,5 @@ printf '%s\n' "Port $((P + 2))" "ListenAddress 127.0.0.1" "HostKey $D/ssh/host" 
     "StrictModes no" "UsePAM no" "PasswordAuthentication no" > $D/ssh/config
 /usr/sbin/sshd -D -f $D/ssh/config -E $D/ssh/log & PIDS+=($!)
 sleep 1.5
-env ${NODE:+CX_TEST_PAIR=1} CFFIXED_USER_HOME=$D/home HOME=$D/home CX_TEST_PORT=$P CX_TEST_STRANGER=$((P + 1)) CX_TEST_SSH_PORT=$((P + 2)) CX_TEST_SSH_KEY=$D/ssh/client ${OLD[@]+"${OLD[@]}"} \
+env ${NODE:+CX_TEST_PAIR=1} CFFIXED_USER_HOME=$D/home HOME=$D/home CX_TEST_PORT=$P CX_TEST_STRANGER=$((P + 1)) CX_TEST_FAR=$((P + 4)) CX_TEST_SSH_PORT=$((P + 2)) CX_TEST_SSH_KEY=$D/ssh/client ${OLD[@]+"${OLD[@]}"} \
     CX_TEST_PROXY="CX_SOCKET=$D/a/s exec '$CX_HELPERS/cx' proxy" build/catalyst/tests

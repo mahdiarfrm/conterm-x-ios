@@ -78,15 +78,20 @@ struct SessionPanel: View {
     private var isSplit: Bool { model.tabs.contains { $0.tree.panes.count > 1 } }
 
     private func row(_ p: String, in tab: SessionTab) -> some View {
-        let info = machine.panes[p], here = p == model.pane, title = model.title(of: p, in: tab), group = Fleet.Group(info?.agent)
+        let info = machine.info(p), here = p == model.pane, title = model.title(of: p, in: tab), group = Fleet.Group(info?.agent)
         return HStack(spacing: 10) {
-            PaneMark(info: info, block: machine.blocks[p])
+            PaneMark(info: info, block: machine.block(p))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(here ? .semibold : .regular)
                 HStack(spacing: 0) {
                     // The words are for those that want something or are busy.
                     if group == .waiting || group == .working { Text(group.title).foregroundStyle(group == .waiting ? group.tint : Color.detail).layoutPriority(1) }
-                    if let b = machine.blocks[p] { Text(b.type.prefix(1).uppercased() + b.type.dropFirst()) }
+                    if let b = machine.block(p) { Text(b.type.prefix(1).uppercased() + b.type.dropFirst()) }
+                    if let h = machine.host(of: p) {
+                        if group == .waiting || group == .working || machine.block(p) != nil { Text(verbatim: " · ").fixedSize() }
+                        Text(SessionLink(machine: h, session: "").machine).layoutPriority(1)
+                        if Program.place(info, under: title) != nil, group != .waiting, group != .working { Text(verbatim: " · ").fixedSize() }
+                    }
                     if let place = Program.place(info, under: title) {
                         if group == .waiting || group == .working { Text(verbatim: " · ").fixedSize() }
                         Text(place).truncationMode(.head)

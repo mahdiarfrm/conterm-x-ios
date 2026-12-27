@@ -31,7 +31,10 @@ final class PaneModel: Identifiable {
     var composing = false
     var draft = ""
 
-    @ObservationIgnored private let machine: MachineModel
+    @ObservationIgnored let machine: MachineModel
+    /// It runs on another machine than its session is kept on.
+    @ObservationIgnored var isFar = false
+    @ObservationIgnored var onEnd: (() -> Void)?
     @ObservationIgnored private var channel: CxChannel?
     @ObservationIgnored private var work: Task<Void, Never>?
     /// It has shown the terminal before; that stays while it reconnects.
@@ -112,6 +115,14 @@ final class PaneModel: Identifiable {
             if waited > 60, now != nil { break }
             if waited > 600 { throw LinkError("The terminal isn't on the screen.") }
         }
+        if isFar {
+            // What it is, and whether it was saved, that machine has to say.
+            while machine.revision == 0 {
+                if case .lost(let why) = machine.state { throw LinkError(why) }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            if machine.blocks[id] != nil { return true }
+        }
         let c = try await machine.machine.open()
         try Task.checkCancellation()
         channel = c
@@ -145,6 +156,7 @@ final class PaneModel: Identifiable {
                     let code = d.count == 4 ? d.reversed().reduce(Int32(0)) { $0 << 8 | Int32($1) } : 0
                     state = .ended(code)
                     machine.refresh()
+                    onEnd?()
                     return true
                 default: break
                 }

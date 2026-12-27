@@ -91,7 +91,7 @@ private struct TerminalsKey: View {
     let overview, tab: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private func state(_ p: String) -> Fleet.Group { .init(session.machine.panes[p]?.agent) }
+    private func state(_ p: String) -> Fleet.Group { .init(session.machine.info(p)?.agent) }
 
     var body: some View {
         Menu {
@@ -112,7 +112,7 @@ private struct TerminalsKey: View {
     }
 
     private func item(_ p: String, in t: SessionTab) -> some View {
-        let title = session.title(of: p, in: t), info = session.machine.panes[p]
+        let title = session.title(of: p, in: t), info = session.machine.info(p)
         return Toggle(isOn: Binding(get: { p == session.pane }, set: { _ in withAnimation(Motion.unless(still)) { session.pane = p } })) {
             Text(title)
             if let place = Program.place(info, under: title) { Text(place) }
@@ -124,7 +124,7 @@ private struct TerminalsKey: View {
 private extension SessionModel {
     /// What the terminals that aren't shown want, the most pressing first.
     var calls: Fleet.Group? {
-        order.filter { $0 != pane }.map { Fleet.Group(machine.panes[$0]?.agent) }.filter { $0 == .waiting || $0 == .done }.min { $0.rawValue < $1.rawValue }
+        order.filter { $0 != pane }.map { Fleet.Group(machine.info($0)?.agent) }.filter { $0 == .waiting || $0 == .done }.min { $0.rawValue < $1.rawValue }
     }
 }
 

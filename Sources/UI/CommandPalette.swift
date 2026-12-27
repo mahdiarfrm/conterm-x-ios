@@ -232,7 +232,7 @@ struct PaletteLayer: View {
             let name = m.name(of: i.session), isHere = i.ref == selected
             return (m.tabs[i.session.id] ?? []).flatMap { t in
                 t.tree.panes.map { p in
-                    let info = m.panes[p], title = m.title(of: p, in: t)
+                    let info = m.info(p), title = m.title(of: p, in: t)
                     let known = [name == title ? nil : name, Program.place(info, under: title), fleet.machines.count > 1 ? m.machine.name : nil].compactMap(\.self)
                     return .init(id: "pane \(p)", mark: .pane(info), title: title, detail: known.isEmpty ? nil : known.joined(separator: " · "),
                                  state: .init(info?.agent), also: [name, m.machine.name, info?.cwd ?? "", info?.agent?.tool ?? "", t.group?.name ?? ""], keepsKeyboard: isHere) {

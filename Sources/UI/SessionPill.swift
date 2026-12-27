@@ -103,7 +103,7 @@ struct SessionPill: View {
     private func run(_ keyboard: Bool, _ f: () -> Void) { returnsKeyboard = keyboard; toggle(); f() }
 
     private var pane: PaneModel? { model.pane.map(model.model) }
-    private var group: Fleet.Group { .init(model.pane.flatMap { machine.panes[$0]?.agent }) }
+    private var group: Fleet.Group { .init(model.pane.flatMap { machine.info($0)?.agent }) }
 
     // MARK: The title
 
@@ -171,7 +171,7 @@ struct SessionPill: View {
     /// Where the terminal is, unless something more urgent needs the line.
     private var place: String? {
         guard !isOpen, uploading == nil, !isLoading, !hasEnded, let p = model.pane else { return nil }
-        return Program.place(machine.panes[p], under: model.heading)
+        return Program.place(machine.info(p), under: model.heading)
     }
 
     private var note: String? {

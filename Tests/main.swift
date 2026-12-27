@@ -298,6 +298,7 @@ if let folder = env["CX_TEST_REAL"] {
 }
 layout()
 names()
+hosts()
 tailnetNames()
 colours()
 motion()
@@ -311,6 +312,7 @@ history()
 await welcome()
 await refusals()
 do { try await server(.init(.init(name: "tcp", way: Machine.tailscale("127.0.0.1:" + env["CX_TEST_PORT"]!)!)), "tailscale") } catch { check(false, "tailscale", "\(error)") }
+do { try await elsewhere() } catch { check(false, "elsewhere", "\(error)") }
 do { try await output() } catch { check(false, "output", "\(error)") }
 do { try await offers() } catch { check(false, "offers", "\(error)") }
 do { try await tailnet() } catch { check(false, "tailnet", "\(error)") }

@@ -21,7 +21,11 @@ extension MachineModel {
     }
     /// Its folder is that of the pane it opens beside.
     func open(_ type: String, beside pane: String) async throws -> String? {
-        try await block(.init(.open, type: type, beside: pane)).block
+        guard host(of: pane) != nil else { return try await block(.init(.open, type: type, beside: pane)).block }
+        let far = try asked(for: pane)
+        guard let new = try await far.block(.init(.open, type: type, folder: far.folder(of: pane))).block else { return nil }
+        try await place(new, from: far, beside: pane, .horizontal, type: type)
+        return new
     }
 }
 

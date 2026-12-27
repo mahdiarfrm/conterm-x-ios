@@ -132,7 +132,7 @@ final class Watcher {
     private func state(asOf: Date? = nil) -> LiveState {
         let all: [LiveState.Row] = watch.order(at: .now).compactMap { r, k in
             guard let m = fleet[r.machine], let s = m.sessions.first(where: { $0.id == r.session }) else { return nil }
-            let pane = s.panes.compactMap { m.panes[$0] }.first { $0.agent == s.agent }
+            let pane = s.panes.compactMap(m.info).first { $0.agent == s.agent }
             let icon = switch Program.icon(pane) { case .mark(let n): n; case .symbol(let n): n }
             // An update may be 4 KB in all.
             return .init(id: r.session, machine: r.machine, name: String(m.name(of: s).prefix(80)), place: fleet.machines.count > 1 ? String(m.machine.name.prefix(40)) : nil,

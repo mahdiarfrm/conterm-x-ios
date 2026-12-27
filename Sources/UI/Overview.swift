@@ -118,7 +118,7 @@ struct Overview: View {
             for t in section.tabs {
                 let cells = t.tree.panes.map { p in
                     let title = m.title(of: p, in: t)
-                    return Cell(id: p, title: title, place: Program.place(m.panes[p], under: title), group: t.group)
+                    return Cell(id: p, title: title, place: Program.place(m.info(p), under: title), group: t.group)
                 }
                 if cells.count == 1, joins { all[all.count - 1].cells += cells; continue }
                 joins = cells.count == 1
@@ -190,7 +190,7 @@ private struct PaneCard: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Overview.space)) } action: { frames[cell.id] = $0 }
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
-                    PaneMark(info: machine.panes[cell.id], block: machine.blocks[cell.id])
+                    PaneMark(info: machine.info(cell.id), block: machine.block(cell.id))
                     Text(cell.title).font(.footnote.weight(isHere ? .semibold : .medium))
                 }
                 .foregroundStyle(Color.text)
@@ -213,14 +213,14 @@ private struct Glance: View {
         GeometryReader { g in
             // As wide as the terminal is; a very wide one is cut rather than
             // made too small to tell anything.
-            let columns = Double(min(max(machine.panes[pane]?.size.cols ?? 54, 40), 90)), size = (g.size.width - 20) / columns / 0.602
+            let columns = Double(min(max(machine.info(pane)?.size.cols ?? 54, 40), 90)), size = (g.size.width - 20) / columns / 0.602
             let rows = max(1, Int((g.size.height - 20) / (size * 1.2)))
             Text(text ?? "").font(.system(size: size, design: .monospaced)).foregroundStyle(Color.text.opacity(0.85))
                 // Only the first one fades in; later ones just are there.
                 .opacity(text == nil ? 0 : 1).animation(Motion.fade, value: text == nil)
                 .lineLimit(rows).fixedSize()
                 .padding(10).frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
-                .task(id: machine.panes[pane]?.changed) {
+                .task(id: machine.info(pane)?.changed) {
                     if text != nil { do { try await Task.sleep(for: .seconds(1)) } catch { return } }
                     if let t = try? await machine.screen(pane, last: rows) { text = t }
                 }

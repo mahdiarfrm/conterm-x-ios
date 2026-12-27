@@ -93,6 +93,8 @@ enum SessionLayout {
     /// then group by group. `live` are the panes with a shell; one that has
     /// none but is saved comes back when it is opened, so it is in there too.
     static func tabs(_ s: Cx.SessionInfo, live: Set<String>) -> [SessionTab] {
+        // Of one on another machine the server knows only the place.
+        let live = live.union((s.hosts ?? [:]).keys)
         let window = s.layout.flatMap { try? JSONDecoder().decode(Window.self, from: $0) }
         var groups = window?.groups ?? []
         var tabs = (window?.tabs ?? []).compactMap { t in
