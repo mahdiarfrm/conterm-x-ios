@@ -71,7 +71,11 @@ public enum Cx {
                                                       // The connection becomes a CxStream.
                                                       pipe, dial, lend, answer,
                                                       // A session others may see; one to take to another machine.
-                                                      share, pack, unpack }
+                                                      share, pack, unpack,
+                                                      // What happened in a session, and going back in it.
+                                                      timeline, undo, branch,
+                                                      // A copy kept up to date on another machine.
+                                                      mirror }
         public var v = Cx.protocolVersion
         public var op: Op
         public var id: String?
@@ -107,7 +111,8 @@ public enum Cx {
         /// `tailnet`: who else may come in.
         public var allow: [String]?
         /// `tailnet`: turn it on or off. `stop`: even with shells running.
-        /// `login`: false to give up on one that waits. `watch`: `output`
+        /// `login`: false to give up on one that waits. `undo`: false to do
+        /// again what was undone. `watch`: `output`
         /// events too.
         public var on: Bool?
         /// `attach`, `send`, `watch`: the phone or tablet that asks, by an ID it
@@ -125,7 +130,16 @@ public enum Cx {
         public var placement: Placement?
         /// `new`: its session is kept on another machine, so it gets none here.
         /// `unpack`: it was fetched from one, which may not say what to run here.
+        /// `put`: the window is on another machine.
         public var elsewhere: Bool?
+        /// `pack`, `mirror`: what the other side has already, by what `known`
+        /// of a reply called it.
+        public var known: [String: String]?
+        /// `branch`: the number of the layout to begin with, or nil for now's.
+        public var number: UInt64?
+        /// `put`: which window sends it, by an ID it made up. The answer then has
+        /// what makes the layout that was sent into the server's.
+        public var window: String?
         /// `watch`: tells of blocks of every type, by `block` events, instead of
         /// panes.
         public var blocks: Bool?
@@ -191,6 +205,59 @@ public enum Cx {
         public var name: String?
         public init(panes: [String]? = nil, group: String?, name: String?) {
             id = ""; self.panes = panes; self.group = group; self.name = name
+        }
+    }
+
+    /// A session that is kept up to date on another machine, as either of the
+    /// two knows it.
+    public struct Mirror: Codable, Sendable, Equatable {
+        /// The copy's, the same on both.
+        public var id: String
+        public var name: String
+        /// Where this machine sends it, and which session it is.
+        public var to: String?
+        public var session: String?
+        /// Which machine it came from.
+        public var from: String?
+        /// When it was last as the session is, in seconds since 1970.
+        public var at: Double?
+        public var problem: String?
+        /// Somebody opened it over there, and it goes its own way since.
+        public var taken: Bool?
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+    /// What `cx mirror --run` tells the server that started it.
+    public struct MirrorNews: Codable, Sendable {
+        public var at: Double?
+        public var problem: String?
+        public var taken: Bool?
+        /// The session has ended, and so has the copy.
+        public var over: Bool?
+        public init(at: Double? = nil, problem: String? = nil, taken: Bool? = nil, over: Bool? = nil) {
+            self.at = at; self.problem = problem; self.taken = taken; self.over = over
+        }
+    }
+
+    /// Something that happened in a session, from `timeline`.
+    public struct Moment: Codable, Sendable, Equatable {
+        /// In seconds since 1970.
+        public var at: Double
+        /// The number of the layout from then on.
+        public var number: UInt64
+        /// What was changed in the layout. Otherwise `event` says what it was:
+        /// `command`, a command that finished; `agent`, one that is done or
+        /// waits; `exited`, a program that ended.
+        public var change: LayoutChange?
+        public var event: String?
+        public var pane: String?
+        public var text: String?
+        public var status: Int32?
+        /// How long a command took.
+        public var seconds: Double?
+        public init(at: Double = Date().timeIntervalSince1970, number: UInt64 = 0, change: LayoutChange? = nil, event: String? = nil, pane: String? = nil,
+                    text: String? = nil, status: Int32? = nil, seconds: Double? = nil) {
+            self.at = at; self.number = number; self.change = change; self.event = event; self.pane = pane
+            self.text = text; self.status = status; self.seconds = seconds
         }
     }
 
@@ -301,8 +368,10 @@ public enum Cx {
         /// the server answers; with `put`, it has those up to this one. A
         /// server or app from before there was a number leaves it out.
         public var revision: UInt64?
-        /// The last of them, for the server's own record.
+        /// The last of them. Servers now keep them beside the record.
         public var changes: [LayoutChange]?
+        /// The last of them that a window has, for the server's own record.
+        public var shown: UInt64?
         /// Panes started from the command line that the layout doesn't have
         /// yet. Only from a server that gives no `revision`.
         public var added: [Placement]?
@@ -449,10 +518,16 @@ public enum Cx {
         public var clients: [ClientInfo]?
         public var shares: [Share]?
         public var parcel: Data?
+        /// `mirror`: what is there of each pane, to be sent only what is new.
+        public var known: [String: String]?
+        public var mirrors: [Mirror]?
         public var machines: [MachineInfo]?
         public var node: NodeInfo?
         public var pairing: PairInfo?
         public var devices: [DeviceInfo]?
+        /// `timeline`: the oldest first.
+        public var timeline: [Moment]?
+        /// `undo`: what was done to the layout.
         /// `put`: changes that the layout sent didn't have. The server has added
         /// them; the window has yet to.
         public var changes: [LayoutChange]?
