@@ -5,6 +5,7 @@ import SwiftUI
 struct BlockParts: View {
     let machine: MachineModel
     let parts: [BlockView.Part], state: JSON
+    var links = true
     let call: (BlockView.Call) -> Void
     let result: (BlockView.Call) async throws -> JSON
     /// The list of the block draws its rows, with all that can be done there.
@@ -35,7 +36,7 @@ struct BlockParts: View {
             }
             switch BlockView.Kind(rawValue: p.kind) {
             case .text: Text(p.text ?? "").font(.footnote.monospaced()).foregroundStyle(Color.text).textSelection(.enabled)
-            case .prose: ProsePart(text: p.text ?? "")
+            case .prose: ProsePart(text: p.text ?? "", links: links)
             case .image: ImagePart(machine: machine, part: p)
             case .page: page(p, margin: 0).frame(height: p.height ?? 280).clipShape(.rect(cornerRadius: 16, style: .continuous))
             case .rows: VStack(spacing: 0) { ForEach(p.rows ?? []) { row($0).frame(minHeight: 44) } }
@@ -48,22 +49,22 @@ struct BlockParts: View {
 }
 
 private struct ProsePart: View {
-    let text: String
+    let text: String, links: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(BlockProse.read(text).enumerated()), id: \.offset) { _, b in
                 switch b {
-                case .heading(let n, let s): Text(BlockProse.inline(s)).font(n == 1 ? .title2.bold() : n == 2 ? .title3.weight(.semibold) : .headline).accessibilityAddTraits(.isHeader)
+                case .heading(let n, let s): Text(BlockProse.inline(s, links: links)).font(n == 1 ? .title2.bold() : n == 2 ? .title3.weight(.semibold) : .headline).accessibilityAddTraits(.isHeader)
                 case .item(let s, let mark, let depth):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(mark).foregroundStyle(Color.detail).monospacedDigit()
-                        Text(BlockProse.inline(s))
+                        Text(BlockProse.inline(s, links: links))
                     }
                     .padding(.leading, CGFloat(depth) * 16)
                 case .code(let s):
                     Text(s).font(.footnote.monospaced()).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background { RowFill().clipShape(.rect(cornerRadius: 12, style: .continuous)) }
-                case .paragraph(let s): Text(BlockProse.inline(s))
+                case .paragraph(let s): Text(BlockProse.inline(s, links: links))
                 }
             }
         }

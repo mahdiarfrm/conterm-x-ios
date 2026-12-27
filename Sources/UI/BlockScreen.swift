@@ -74,7 +74,7 @@ struct BlockScreen: View {
 
     @ViewBuilder private var content: some View {
         if let v = view, !v.known.isEmpty {
-            BlockParts(machine: machine, parts: v.known, state: state, call: call,
+            BlockParts(machine: machine, parts: v.known, state: state, links: v.links != false, call: call,
                        result: { c in defer { Task { await load() } }; return try await machine.call(c, of: id) },
                        row: { r in AnyView(line(r)) })
         } else if let v = view, v.rows != nil { list }
