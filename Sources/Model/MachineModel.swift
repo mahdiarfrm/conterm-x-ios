@@ -43,6 +43,18 @@ final class MachineModel: Identifiable {
     /// The terminal to show when a session is opened next.
     private(set) var wanted: [String: String] = [:]
     func go(to pane: String, in session: String) { wanted[session] = pane }
+    /// Leaves what is on the screen for a pane of this machine.
+    func show(pane: String) async throws {
+        var home = sessions.first { $0.panes.contains(pane) }
+        // It may be newer than the list.
+        if home == nil {
+            try await load()
+            home = sessions.first { $0.panes.contains(pane) }
+        }
+        guard let home else { throw LinkError(String(localized: "That pane is not there any more.")) }
+        go(to: pane, in: home.id)
+        Watcher.shared.asked = .init(machine: id, session: home.id)
+    }
     func link(to session: String, pane: String? = nil) -> String {
         SessionLink(machine: machine.linkName, session: session, pane: pane).text
     }

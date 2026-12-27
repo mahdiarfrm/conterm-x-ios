@@ -9,7 +9,7 @@ CX_HELPERS=${CX_HELPERS:-$PWD/../conterm-x/.build/debug}
 bash scripts/catalyst.sh test
 D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home/.config/conterm-x/blocks $D/a $D/b $D/c $D/ssh
 trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; sleep 0.3; [[ $D == /tmp/cxi.* ]] && rm -rf "$D"' EXIT
-cp ../conterm-x/Resources/blocks/files.lua $D/home/.config/conterm-x/blocks/
+cp ../conterm-x/Resources/blocks/*.lua $D/home/.config/conterm-x/blocks/
 # Pairing needs the real thing for its other end.
 NODE=${CX_NODE:-${CX_HELPERS%/*/*}/.build-tailnet/macos-arm64/cx-tailnet}; [[ -x $NODE ]] || NODE=
 fake() { # who calls, as Tailscale would say

@@ -108,7 +108,7 @@ private struct PagePart: View {
     var body: some View {
         ZStack {
             if let source {
-                BlockPage(source: source, about: part.about ?? "", state: state, margin: margin,
+                BlockPage(source: source, about: part.about ?? "", state: state, version: part.version, margin: margin,
                           call: { try await result(.init($0, $1)) }, open: { openURL($0) })
             } else if let problem {
                 VStack(spacing: 12) {

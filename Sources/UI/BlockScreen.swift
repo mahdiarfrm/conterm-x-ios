@@ -97,7 +97,7 @@ struct BlockScreen: View {
 
     private func line(_ r: BlockView.Row) -> some View {
         Button { touched(r) } label: { BlockRow(row: r, transfer: r.file.flatMap { fetched[$0] }) { shown = $0 } }
-            .disabled(r.call == nil && r.file == nil)
+            .disabled(!r.isUsed)
             .contextMenu {
                 if let f = r.file { Button("Copy Path", systemImage: "document.on.document") { copy(f) } }
                 ForEach(Array((r.actions ?? []).enumerated()), id: \.offset) { _, a in button(a) }
@@ -140,6 +140,7 @@ struct BlockScreen: View {
 
     private func touched(_ r: BlockView.Row) {
         if let c = r.call { return call(c) }
+        if let p = r.pane { return problems.run { try await machine.show(pane: p) } }
         guard let path = r.file else { return }
         let all = Transfers.shared
         if let t = fetched[path] {
@@ -170,7 +171,7 @@ private struct BlockRow: View {
             if let t = transfer, t.isActive || t.state == .paused {
                 ProgressRing(fraction: t.fraction ?? 0, width: 2.5) { Image(systemName: t.isActive ? "pause.fill" : "play.fill").font(.system(size: 8, weight: .bold)) }
                     .frame(width: 22, height: 22)
-            } else if row.call != nil { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Color.detail) }
+            } else if row.call != nil || row.pane != nil { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Color.detail) }
             else if row.file != nil { Image(systemName: transfer?.file == nil ? "arrow.down.circle" : "eye").font(.title3) }
         }
         .lineLimit(1).truncationMode(.middle)

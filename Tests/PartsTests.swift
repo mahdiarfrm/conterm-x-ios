@@ -46,6 +46,18 @@ import Foundation
     do { _ = try await m.picture(.init(kind: "image", file: "/nowhere.png")); check(false, "parts: a missing one is refused") }
     catch { check(!error.localizedDescription.isEmpty, "parts: a missing one is refused") }
 
+    // A row that names a pane leads to it, wherever that is shown.
+    try await m.show(pane: b)
+    check(m.wanted[id] == b && Watcher.shared.asked == .init(machine: m.id, session: id), "parts: a row leads to a pane")
+    Watcher.shared.asked = nil
+    _ = m.takeWanted(in: id)
+    do { try await m.show(pane: UUID().uuidString); check(false, "parts: one that is gone is refused") }
+    catch { check(Watcher.shared.asked == nil, "parts: one that is gone is refused") }
+    let agents = try await m.open("agents", beside: first) ?? ""
+    let (board, _) = try await m.look(at: agents)
+    check(board.title == "Agents" && board.note != nil, "parts: the agents of a machine")
+    try await m.close(pane: agents)
+
     var way: NearPort? = try await NearPort(v.known[0].ownPort!, on: m.machine)
     let url = URL(string: "http://127.0.0.1:\(way!.port)/page.txt")!
     let web = URLSession(configuration: .ephemeral)
