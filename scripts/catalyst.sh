@@ -40,6 +40,7 @@ app)
 <key>CFBundleShortVersionString</key><string>$(setting MARKETING_VERSION)</string><key>CFBundleVersion</key><string>$(setting CURRENT_PROJECT_VERSION)</string>
 <key>NSCameraUsageDescription</key><string>To scan the code that adds a computer.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>To save a picture that a computer sent you.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>
 </dict></plist>

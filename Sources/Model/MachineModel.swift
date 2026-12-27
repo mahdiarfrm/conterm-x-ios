@@ -162,7 +162,7 @@ final class MachineModel: Identifiable {
         var q = Cx.Request(op: .block)
         q.block = .init(.list)
         // An older server knows no blocks.
-        let others = ((try? await c.ask(q))?.blocks ?? []).filter { $0.type != "terminal" }
+        let others = ((try? await c.ask(q))?.blocks ?? []).filter { $0.type != BlockContract.terminal.type && $0.terminal != true }
         var kept: [String: (updated: Date, layout: Data?)] = [:]
         // Also of a single terminal, which may be in a group.
         for s in sessions where !s.panes.isEmpty {

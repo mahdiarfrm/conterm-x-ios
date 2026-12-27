@@ -10,6 +10,7 @@ struct BlockScreen: View {
     let onSwipe: (Int) -> Void
     let onFocus: () -> Void
     @State private var view: BlockView?
+    @State private var state = JSON.object([:])
     @State private var problem: String?
     @State private var asked: BlockView.Action?
     @State private var search = ""
@@ -72,7 +73,11 @@ struct BlockScreen: View {
     private func press(_ a: BlockView.Action) { if a.confirm == nil { call(a.call) } else { asked = a } }
 
     @ViewBuilder private var content: some View {
-        if let v = view, v.rows != nil { list }
+        if let v = view, !v.known.isEmpty {
+            BlockParts(machine: machine, parts: v.known, state: state, call: call,
+                       result: { c in defer { Task { await load() } }; return try await machine.call(c, of: id) },
+                       row: { r in AnyView(line(r)) })
+        } else if let v = view, v.rows != nil { list }
         else if let text = view?.text {
             ScrollView {
                 Text(text).font(.footnote.monospaced()).foregroundStyle(Color.text).textSelection(.enabled)
@@ -90,15 +95,17 @@ struct BlockScreen: View {
         }
     }
 
+    private func line(_ r: BlockView.Row) -> some View {
+        Button { touched(r) } label: { BlockRow(row: r, transfer: r.file.flatMap { fetched[$0] }) { shown = $0 } }
+            .disabled(r.call == nil && r.file == nil)
+            .contextMenu {
+                if let f = r.file { Button("Copy Path", systemImage: "document.on.document") { copy(f) } }
+                ForEach(Array((r.actions ?? []).enumerated()), id: \.offset) { _, a in button(a) }
+            }
+    }
     private var list: some View {
         List(rows) { r in
-            Button { touched(r) } label: { BlockRow(row: r, transfer: r.file.flatMap { fetched[$0] }) { shown = $0 } }
-                .disabled(r.call == nil && r.file == nil)
-                .listRowBackground(RowFill())
-                .contextMenu {
-                    if let f = r.file { Button("Copy Path", systemImage: "document.on.document") { copy(f) } }
-                    ForEach(Array((r.actions ?? []).enumerated()), id: \.offset) { _, a in button(a) }
-                }
+            line(r).listRowBackground(RowFill())
         }
         // On the ground of the whole screen, which goes on above it.
         .scrollContentBackground(.hidden)
@@ -123,7 +130,8 @@ struct BlockScreen: View {
 
     private func load() async {
         do {
-            let new = try await machine.view(of: id)
+            let (new, now) = try await machine.look(at: id)
+            state = now
             if new.title != view?.title { search = "" }
             view = new; problem = nil
         } catch is CancellationError {} catch { problem = error.localizedDescription }
