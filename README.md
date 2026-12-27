@@ -29,7 +29,12 @@ from source. Requires iOS or iPadOS 26 or later.
   its picture.
 - **Blocks.** A pane that is no terminal, such as the files of a folder, is
   drawn with the list and menus of the phone; a touch copies a file here and
-  shows it. **Show Files Beside** in the palette opens one.
+  shows it. **Show Files Beside** in the palette opens one. A block can also show
+  images, meters, fields and web pages, those of a server on its own machine
+  included.
+- **Panes of other machines.** A session can have panes that run on another
+  machine than the rest of it. They are reached there directly, and one on a
+  machine that isn't added yet offers to add it.
 - **Search or run.** A palette like the Mac app's finds terminals, commands,
   agents and machines by name, and opens files and transfers; before you type it lists the terminals that wait
   for you and the ones used last. It opens from the search button on the home
