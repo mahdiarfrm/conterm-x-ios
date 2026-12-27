@@ -27,6 +27,9 @@ from source. Requires iOS or iPadOS 26 or later.
   On iPhone a session's terminals are also in a menu beside the keys, with a new
   tab and **All Terminals**, which shows what is on each; tapped, one grows out of
   its picture.
+- **Blocks.** A pane that is no terminal, such as the files of a folder, is
+  drawn with the list and menus of the phone; a touch copies a file here and
+  shows it. **Show Files Beside** in the palette opens one.
 - **Search or run.** A palette like the Mac app's finds terminals, commands,
   agents and machines by name, and opens files and transfers; before you type it lists the terminals that wait
   for you and the ones used last. It opens from the search button on the home

@@ -190,7 +190,7 @@ private struct PaneCard: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Overview.space)) } action: { frames[cell.id] = $0 }
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
-                    PaneMark(info: machine.panes[cell.id])
+                    PaneMark(info: machine.panes[cell.id], block: machine.blocks[cell.id])
                     Text(cell.title).font(.footnote.weight(isHere ? .semibold : .medium))
                 }
                 .foregroundStyle(Color.text)

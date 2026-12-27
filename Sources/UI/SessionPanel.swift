@@ -80,12 +80,13 @@ struct SessionPanel: View {
     private func row(_ p: String, in tab: SessionTab) -> some View {
         let info = machine.panes[p], here = p == model.pane, title = model.title(of: p, in: tab), group = Fleet.Group(info?.agent)
         return HStack(spacing: 10) {
-            PaneMark(info: info)
+            PaneMark(info: info, block: machine.blocks[p])
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(here ? .semibold : .regular)
                 HStack(spacing: 0) {
                     // The words are for those that want something or are busy.
                     if group == .waiting || group == .working { Text(group.title).foregroundStyle(group == .waiting ? group.tint : Color.detail).layoutPriority(1) }
+                    if let b = machine.blocks[p] { Text(b.type.prefix(1).uppercased() + b.type.dropFirst()) }
                     if let place = Program.place(info, under: title) {
                         if group == .waiting || group == .working { Text(verbatim: " · ").fixedSize() }
                         Text(place).truncationMode(.head)
@@ -104,12 +105,14 @@ struct SessionPanel: View {
 
     // MARK: More
 
+    /// It can't be typed in, so nothing is sent to it.
+    private var isBlock: Bool { model.pane.map(model.isBlock) ?? false }
     @ViewBuilder private var more: some View {
-        let none = model.pane == nil
+        let none = model.pane == nil, isBlock = isBlock
         wide("Split Right", "rectangle.split.2x1", 0, actions.right).disabled(none)
         wide("Split Down", "rectangle.split.1x2", 1, actions.down).disabled(none)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)
-        wide("Send File", "doc", 2, actions.files).disabled(isSending || none)
+        wide("Send File", "doc", 2, actions.files).disabled(isSending || none || isBlock)
         if let transfers = actions.transfers { wide("Transfers", "arrow.up.arrow.down", 3, transfers) }
         wide("Copy Tab Link", "link", 4, actions.link).disabled(none)
         if let p = model.pane {
@@ -159,8 +162,8 @@ struct SessionPanel: View {
             Divider().padding(.horizontal, 20)
             HStack(alignment: .top, spacing: 0) {
                 tool("New Tab", "plus", 0) { run(true, actions.tab) }
-                tool("Message", "square.and.pencil", 1) { run(false, actions.message) }.disabled(model.pane == nil)
-                tool("Photo", "photo", 2) { run(true, actions.photos) }.disabled(isSending || model.pane == nil).accessibilityLabel("Send Photo")
+                tool("Message", "square.and.pencil", 1) { run(false, actions.message) }.disabled(model.pane == nil || isBlock)
+                tool("Photo", "photo", 2) { run(true, actions.photos) }.disabled(isSending || model.pane == nil || isBlock).accessibilityLabel("Send Photo")
                 tool("Files", "folder", 3) { run(true, actions.browse) }.accessibilityLabel("Browse Files")
                 tool(page == .more ? "Terminals" : "More", page == .more ? "terminal" : "ellipsis", 4) {
                     withAnimation(still ? .easeInOut(duration: 0.2) : Motion.move) { page = page == .more ? .terminals : .more }

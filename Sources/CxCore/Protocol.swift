@@ -1,6 +1,3 @@
-// Copied from conterm-x, Sources/CxCore/Protocol.swift at c92d4e5. Change it
-// there and copy it again; the two must agree.
-
 import Foundation
 
 /// The wire format between `cxd` and everything that talks to it.
@@ -67,6 +64,8 @@ public enum Cx {
                                                       regroup,
                                                       // Devices that come in by a key of their own.
                                                       pair, devices,
+                                                      // Blocks of every type.
+                                                      block,
                                                       // The connection becomes a CxStream.
                                                       pipe, dial, lend, answer }
         public var v = Cx.protocolVersion
@@ -112,6 +111,15 @@ public enum Cx {
         public var device: String?
         /// `regroup`: the change, to the session `id`.
         public var regroup: Regroup?
+        public var block: BlockRequest?
+        /// `watch`: tells of blocks of every type, by `block` events, instead of
+        /// panes.
+        public var blocks: Bool?
+        /// `watch`: tells of blocks that are no terminals too, besides panes.
+        public var others: Bool?
+        /// `watch`: first what happened after this number in this journal.
+        public var after: UInt64?
+        public var journal: String?
         public init(op: Op, id: String? = nil) { self.op = op; self.id = id }
     }
 
@@ -147,8 +155,10 @@ public enum Cx {
         public var beside: String?
         public var axis: Axis?
         public var cwd: String?
-        public init(pane: String, beside: String? = nil, axis: Axis? = nil, cwd: String? = nil) {
-            self.pane = pane; self.beside = beside; self.axis = axis; self.cwd = cwd
+        /// The type of block, when it is no terminal.
+        public var type: String?
+        public init(pane: String, beside: String? = nil, axis: Axis? = nil, cwd: String? = nil, type: String? = nil) {
+            self.pane = pane; self.beside = beside; self.axis = axis; self.cwd = cwd; self.type = type
         }
     }
 
@@ -174,7 +184,11 @@ public enum Cx {
                  /// A page or file to open; a connection to a lent port.
                  browse, connection,
                  /// A `regroup` for the app to apply.
-                 regrouped
+                 regrouped,
+                 /// A `change` to a session's layout that no other event tells of.
+                 arranged,
+                 /// Something about a block, to a `watch` with `blocks` set.
+                 block
             /// `command`: something the app is to do, by its name in `CxActions`.
             case act
             /// A pane printed something. At most one every two seconds for each
@@ -182,6 +196,9 @@ public enum Cx {
             case output
         }
         public var event: Kind
+        /// Its place in the server's journal; higher than any before, not always
+        /// by one. What only asks the app to do something has none.
+        public var number: UInt64?
         public var pane: String?
         public var session: String?
         public var agent: Agent?
@@ -191,6 +208,8 @@ public enum Cx {
         public var exitCode: Int32?
         public var placement: Placement?
         public var regroup: Regroup?
+        /// The change to the session's layout that this is about.
+        public var change: LayoutChange?
         public var label: String?
         public var text: String?
         /// `output`: `line`, `changed` and `title` of the pane. An older server
@@ -200,6 +219,11 @@ public enum Cx {
         public var changed: Double?
         /// `browse`: how large the file is.
         public var bytes: Int64?
+        /// `block`: which one, what its contract calls the event, and what that
+        /// gives.
+        public var block: String?
+        public var name: String?
+        public var data: JSON?
         public init(_ event: Kind, pane: String? = nil, session: String? = nil) {
             self.event = event; self.pane = pane; self.session = session
         }
@@ -251,11 +275,17 @@ public enum Cx {
         public var updated: Date
         /// The app's own description of tabs, splits and history.
         public var layout: Data?
+        /// How many changes others have made to the layout. It has them all, as
+        /// the server answers; with `put`, it has those up to this one. A
+        /// server or app from before there was a number leaves it out.
+        public var revision: UInt64?
+        /// The last of them, for the server's own record.
+        public var changes: [LayoutChange]?
         /// Panes started from the command line that the layout doesn't have
-        /// yet. The server's to keep: `put` can't change them.
+        /// yet. Only from a server that gives no `revision`.
         public var added: [Placement]?
-        /// Changes to the groups that the layout doesn't have yet, oldest first.
-        /// The server's to keep, like `added`.
+        /// Changes to the groups that no window has taken over yet, oldest
+        /// first. Where there is a `revision`, the layout has them.
         public var regroups: [Regroup]?
         /// With `put`: the IDs of the `regroups` that the layout now has.
         public var settled: [String]?
@@ -385,6 +415,22 @@ public enum Cx {
         public var node: NodeInfo?
         public var pairing: PairInfo?
         public var devices: [DeviceInfo]?
+        /// `put`: changes that the layout sent didn't have. The server has added
+        /// them; the window has yet to.
+        public var changes: [LayoutChange]?
+        public var revision: UInt64?
+        public var types: [BlockTypeInfo]?
+        public var contract: BlockContract?
+        public var blocks: [BlockInfo]?
+        /// `block`: the one opened, and what a method gave.
+        public var block: String?
+        public var result: JSON?
+        /// `watch`: the journal's name and its last number. Another name is that
+        /// of another server, which knows nothing of the numbers before.
+        public var journal: String?
+        public var number: UInt64?
+        /// `watch`: not everything since `after` is known any more, so look anew.
+        public var missed: Bool?
         public init(ok: Bool, error: String? = nil) { self.ok = ok; self.error = error }
     }
 

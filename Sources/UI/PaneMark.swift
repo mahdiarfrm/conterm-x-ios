@@ -3,12 +3,14 @@ import SwiftUI
 /// The icon of what runs in a pane, and a mark for what its agent wants.
 struct PaneMark: View {
     let info: Cx.PaneInfo?
+    /// Instead of a terminal's.
+    var block: BlockInfo?
     /// Beside small text.
     var isSmall = false
     private var group: Fleet.Group { .init(info?.agent) }
     var body: some View {
         Group {
-            switch Program.icon(info) {
+            switch block.map({ .symbol($0.symbol) }) ?? Program.icon(info) {
             case .mark(let m): Image(m).resizable().renderingMode(.template).scaledToFit().frame(width: isSmall ? 14 : 17, height: isSmall ? 14 : 17)
             case .symbol(let s): Image(systemName: s).font(.system(size: isSmall ? 12 : 15, weight: .medium))
             }
@@ -18,7 +20,7 @@ struct PaneMark: View {
         .overlay(alignment: .topTrailing) {
             if group == .waiting || group == .done { Circle().fill(group.tint).frame(width: isSmall ? 6 : 8, height: isSmall ? 6 : 8) }
         }
-        .accessibilityElement().accessibilityLabel(group == .idle ? Text("Terminal") : Text(group.title))
+        .accessibilityElement().accessibilityLabel(block.map { Text($0.type) } ?? (group == .idle ? Text("Terminal") : Text(group.title)))
     }
 }
 

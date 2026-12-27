@@ -26,6 +26,26 @@ do {
 }
 let env = ProcessInfo.processInfo.environment
 
+/// A block beside a terminal, seen and used through what it says of itself.
+@MainActor func blocks(_ m: MachineModel, _ pane: String, in session: String, _ way: String) async throws {
+    guard let b = try await m.open("files", beside: pane) else { return check(false, "\(way): a block opens") }
+    m.refresh()
+    await until("\(way): a block is known") { m.blocks[b] != nil && m.sessions.first { $0.id == session }?.panes.contains(b) == true }
+    let tab = m.tabs[session]?.first
+    check(tab?.tree.panes == [pane, b] && m.title(of: b, in: tab!) != m.title(of: pane, in: tab!), "\(way): it is beside the terminal", "\(m.tabs[session] ?? [])")
+    let was = m.blockChanges[b] ?? 0
+    try await m.call(.init("go", .object(["path": .text("/")])), of: b)
+    let v = try await m.view(of: b)
+    check(v.title == "/" && v.rows?.contains { $0.title == "tmp" } == true, "\(way): it shows a folder", v.title)
+    await until("\(way): its change is told") { (m.blockChanges[b] ?? 0) > was && m.blocks[b]?.name == "/" }
+    let text = try await m.screen(b, last: 3)
+    check(text.hasPrefix("/\n") && text.split(separator: "\n").count == 3, "\(way): it is seen as text", text)
+    do { try await m.call(.init("go", .object(["path": .text("/nowhere")])), of: b); check(false, "\(way): a refusal is told") }
+    catch { check(error.localizedDescription.contains("No such file"), "\(way): a refusal is told", error.localizedDescription) }
+    try await m.close(pane: b)
+    await until("\(way): closed, it is gone") { m.blocks[b] == nil && m.sessions.first { $0.id == session }?.panes == [pane] }
+}
+
 func layout() {
     let json = #"{"frame":"","selectedIndex":0,"tabs":[{"title":"one","customTitle":true,"indexLabel":"1","tree":{"kind":"split","axis":"horizontal","fraction":0.3,"first":{"kind":"leaf","paneID":"A"},"second":{"kind":"split","axis":"vertical","fraction":0.5,"first":{"kind":"leaf","paneID":"B"},"second":{"kind":"leaf","paneID":"C"}}}},{"title":"two","customTitle":false,"indexLabel":"2","tree":{"kind":"leaf","paneID":"D"}}]}"#
     var s = Cx.SessionInfo(id: "S", label: nil, title: "t", cwd: nil, tabs: 2, panes: ["A", "B", "C", "D", "E", "F"], open: true, layout: Data(json.utf8))
@@ -97,6 +117,7 @@ func names() {
         check(u.map { !FileManager.default.fileExists(atPath: $0.path) } == true && all.all.isEmpty, "\(way): removed, it is gone")
     }
     try await transfers(m, way)
+    try await blocks(m, pane, in: id, way)
 
     _ = try await m.split(pane, .vertical)
     let tab = try await m.newTab(in: id, like: pane)

@@ -10,6 +10,9 @@ final class MachineModel: Identifiable {
     private(set) var state = State.connecting
     private(set) var sessions: [Cx.SessionInfo] = []
     private(set) var panes: [String: Cx.PaneInfo] = [:]
+    /// Those that are no terminals, and how often each has changed.
+    private(set) var blocks: [String: BlockInfo] = [:]
+    private(set) var blockChanges: [String: Int] = [:]
     /// The tabs of each session as the Mac arranges them.
     private(set) var tabs: [String: [SessionTab]] = [:]
     /// The list comes without layouts, so they are kept until a session changes.
@@ -24,7 +27,7 @@ final class MachineModel: Identifiable {
     /// What runs in a pane, or the name the user gave its tab.
     func title(of pane: String, in tab: SessionTab) -> String {
         if tab.named, tab.tree.panes.count == 1 { return tab.title }
-        return Program.title(panes[pane]) ?? tab.title
+        return blocks[pane]?.name ?? Program.title(panes[pane]) ?? tab.title
     }
     /// The terminal to show when a session is opened next.
     private(set) var wanted: [String: String] = [:]
@@ -77,7 +80,7 @@ final class MachineModel: Identifiable {
         try await withTaskCancellationHandler {
             defer { c.close() }
             // Watching first, so nothing falls between it and the lists.
-            var w = Cx.Request(op: .watch); w.on = true; w.device = Self.device
+            var w = Cx.Request(op: .watch); w.on = true; w.others = true; w.device = Self.device
             _ = try await c.ask(w)
             try await load()
             state = .ready
@@ -87,6 +90,10 @@ final class MachineModel: Identifiable {
                 switch try? JSONDecoder().decode(Cx.Event.self, from: data) {
                 case let e? where e.event == .output: printed(e)
                 case let e? where e.event == .browse: offered(e)
+                case let e? where e.event == .block:
+                    if let id = e.block { blockChanges[id, default: 0] += 1 }
+                    // Another state may be another name in the list.
+                    refresh()
                 default: refresh()
                 }
             }
@@ -141,6 +148,10 @@ final class MachineModel: Identifiable {
         defer { c.close() }
         let sessions = try await c.ask(.init(op: .sessions)).sessions ?? []
         let list = try await c.ask(.init(op: .list))
+        var q = Cx.Request(op: .block)
+        q.block = .init(.list)
+        // An older server knows no blocks.
+        let others = ((try? await c.ask(q))?.blocks ?? []).filter { $0.type != "terminal" }
         var kept: [String: (updated: Date, layout: Data?)] = [:]
         // Also of a single terminal, which may be in a group.
         for s in sessions where !s.panes.isEmpty {
@@ -149,7 +160,7 @@ final class MachineModel: Identifiable {
         }
         try Task.checkCancellation()
         layouts = kept
-        let live = Set((list.panes ?? []).map(\.id))
+        let live = Set((list.panes ?? []).map(\.id)).union(others.map(\.id))
         tabs = Dictionary(sessions.map { s in
             var s = s
             s.layout = kept[s.id]?.layout
@@ -157,6 +168,7 @@ final class MachineModel: Identifiable {
         }, uniquingKeysWith: { $1 })
         self.sessions = sessions
         panes = Dictionary((list.panes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        blocks = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         saved = Set(list.saved ?? [])
         revision += 1
     }
@@ -193,9 +205,11 @@ final class MachineModel: Identifiable {
         guard let s = try await ask(r).session else { throw LinkError("The server made no session.") }
         return s
     }
+    /// Where a pane is: what is opened from it begins there.
+    func folder(of pane: String) -> String? { panes[pane]?.cwd ?? blocks[pane]?.state["folder"]?.text }
     func newTab(in session: String, like pane: String?) async throws -> String? {
         var r = Cx.Request(op: .tab)
-        r.sessionID = session; r.cwd = pane.flatMap { panes[$0]?.cwd }
+        r.sessionID = session; r.cwd = pane.flatMap(folder(of:))
         return try await ask(r).pane
     }
     func split(_ pane: String, _ axis: Cx.Axis) async throws -> String? {
@@ -231,6 +245,7 @@ final class MachineModel: Identifiable {
     /// The end of what is on a terminal. An older server sends its whole
     /// history with it.
     func screen(_ pane: String, last: Int) async throws -> String {
+        if blocks[pane] != nil { return try await view(of: pane).text(last: last) }
         let c = try await machine.open()
         defer { c.close() }
         var r = Cx.Request(op: .read, id: pane)

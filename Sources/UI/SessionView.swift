@@ -88,10 +88,10 @@ struct SessionView: View {
             .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
             .onChange(of: photos) { _, p in if !p.isEmpty { photos = []; send(p) } }
             .sheet(isPresented: $browsing) {
-                FileBrowser(machine: machine, start: model.pane.flatMap { machine.panes[$0]?.cwd }) { path in
+                FileBrowser(machine: machine, start: model.pane.flatMap(machine.folder(of:)), type: isBlock ? nil : { path in
                     guard let p = model.pane else { return }
                     type([path], in: model.model(p))
-                }
+                })
             }
             .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
                 if case .success(let urls) = r { send(urls) }
@@ -137,9 +137,9 @@ struct SessionView: View {
                         // It points at what it is declared on: the name, closed,
                         // whose own frame is still that of the open panel.
                         Color.clear.frame(width: 200, height: 44)
-                        .confirmationDialog("Close this terminal?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+                        .confirmationDialog(closing.map(model.isBlock) == true ? "Close this pane?" : "Close this terminal?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                                             titleVisibility: .visible, presenting: closing) { p in
-                            Button("Close Terminal", role: .destructive) { problems.run { try await machine.close(pane: p) } }
+                            Button(model.isBlock(p) ? "Close" : "Close Terminal", role: .destructive) { problems.run { try await machine.close(pane: p) } }
                         } message: { _ in Text("What runs in it will stop.") }
                     }
                     .padding(.top, 2)
@@ -179,7 +179,7 @@ struct SessionView: View {
 
     private var terminal: some View {
         shell.overlay {
-            if isOpening {
+            if isOpening, !isBlock {
                 let pane = model.pane.map(model.model)
                 // Comes and goes with its terminal.
                 ZStack {
@@ -194,12 +194,15 @@ struct SessionView: View {
             }
         }
     }
+    private var isBlock: Bool { model.pane.map(model.isBlock) ?? false }
     private var isOpening: Bool { model.pane != nil && model.tab != nil || model.problem == nil && !isEmpty }
     /// An empty session that stays empty says so in the end.
     private var isEmpty: Bool { model.pane == nil && model.loaded && (model.hadTerminals || waited) }
 
     @ViewBuilder private var shell: some View {
-        if let pane = model.pane, let tab = model.tab {
+        if let pane = model.pane, model.tab != nil, isBlock, width != .regular {
+            BlockScreen(machine: machine, id: pane, onSwipe: { swiped($0, from: pane) }, onFocus: {}).id(pane)
+        } else if let pane = model.pane, let tab = model.tab {
             Raised(pane: model.model(pane), tree: width == .regular ? tab.tree : .pane(pane)) {
                 if width == .regular {
                     PaneTreeView(tree: tab.tree, model: model)
@@ -210,7 +213,7 @@ struct SessionView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab)
+                if !isBlock { KeyRow(pane: model.model(pane), session: model, overview: { showAll(true) }, tab: actions.tab) }
             }
         } else if let p = model.problem {
             Stand(symbol: "exclamationmark.triangle", title: "Can’t Open the Session", detail: p) { Button("Try Again") { Task { await model.load() } } }
@@ -229,12 +232,14 @@ struct SessionView: View {
               transfers: { Transfers.shared.open() })
     }
 
+    private func swiped(_ by: Int, from id: String) {
+        if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(Motion.unless(still)) { model.step(by) } }
+    }
+
     private func attach(_ s: Set<String>) {
-        for id in s {
+        for id in s where !model.isBlock(id) {
             let m = model.model(id)
-            m.view.onSwipe = { by in
-                if by < 0, model.order.first == id, width == .compact { selected = nil } else { withAnimation(Motion.unless(still)) { model.step(by) } }
-            }
+            m.view.onSwipe = { swiped($0, from: id) }
             m.view.onCommand = command
             m.view.onFocus = { if model.pane != id { model.pane = id } }
         }
@@ -315,11 +320,16 @@ struct PaneTreeView: View {
     var body: some View {
         switch tree {
         case .pane(let id):
-            PaneView(model: model.model(id)).id(id)
+            Group {
+                if model.isBlock(id) {
+                    BlockScreen(machine: model.machine, id: id, onSwipe: { _ in }, onFocus: { if model.pane != id { model.pane = id } })
+                } else { PaneView(model: model.model(id)) }
+            }
+            .id(id)
                 // The one in use is told by the others being dimmed.
                 .opacity(model.pane == id || model.tab?.tree.panes.count == 1 ? 1 : 0.6)
                 .animation(Motion.quick, value: model.pane)
-                .modifier(Unfolding(isNew: !model.model(id).drawn))
+                .modifier(Unfolding(isNew: !model.isBlock(id) && !model.model(id).drawn))
         case .split(let axis, let f, let a, let b):
             GeometryReader { g in
                 let across = axis == .horizontal

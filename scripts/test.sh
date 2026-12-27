@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 CX_HELPERS=${CX_HELPERS:-$PWD/../conterm-x/.build/debug}
 [[ -x $CX_HELPERS/cxd ]] || { echo "set CX_HELPERS to a folder with cx and cxd"; exit 2; }
 bash scripts/catalyst.sh test
-D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home $D/a $D/b $D/ssh
+D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home/.config/conterm-x/blocks $D/a $D/b $D/ssh
 trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; sleep 0.3; [[ $D == /tmp/cxi.* ]] && rm -rf "$D"' EXIT
+cp ../conterm-x/Resources/blocks/files.lua $D/home/.config/conterm-x/blocks/
 # Pairing needs the real thing for its other end.
 NODE=${CX_NODE:-${CX_HELPERS%/*/*}/.build-tailnet/macos-arm64/cx-tailnet}; [[ -x $NODE ]] || NODE=
 fake() { # who calls, as Tailscale would say
@@ -28,7 +29,7 @@ F
 serve() { # folder, who, port, helpers
     fake $2
     echo '{"on":true,"allow":[]}' > $D/$1/tailscale.json
-    env -i HOME=$D/home PATH=/usr/bin:/bin SHELL=/bin/zsh CX_SOCKET=$D/$1/s CX_TAILSCALE=$D/tailscale-$2 CX_TAILNET_PORT=$3 CX_TAILNET_SELF=1 CX_IDLE_EXIT=120 CX_PAIR_PORT=$(($3 + 10)) CX_TAILNET_HELPER="$NODE" \
+    env -i HOME=$D/home CX_INIT=$D/home/.config/conterm-x/init.lua PATH=/usr/bin:/bin SHELL=/bin/zsh CX_SOCKET=$D/$1/s CX_TAILSCALE=$D/tailscale-$2 CX_TAILNET_PORT=$3 CX_TAILNET_SELF=1 CX_IDLE_EXIT=120 CX_PAIR_PORT=$(($3 + 10)) CX_TAILNET_HELPER="$NODE" \
         "${4:-$CX_HELPERS}/cxd" 2> $D/$1/log & PIDS+=($!)
 }
 P=$((20000 + RANDOM % 20000)); serve a 7 $P; serve b 8 $((P + 1))

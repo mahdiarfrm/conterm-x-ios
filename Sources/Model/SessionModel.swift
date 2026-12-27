@@ -57,6 +57,8 @@ final class SessionModel {
         return m
     }
 
+    /// Whether it is something else than a terminal.
+    func isBlock(_ pane: String) -> Bool { machine.blocks[pane] != nil }
     var tab: SessionTab? { tabs.first { $0.tree.panes.contains(pane ?? "") } }
     /// Every pane in order, for swiping through them.
     var order: [String] { tabs.flatMap(\.tree.panes) }
@@ -68,7 +70,7 @@ final class SessionModel {
                 loaded = true
                 return
             }
-            apply(s, live: Set(machine.panes.keys).union(machine.saved))
+            apply(s, live: Set(machine.panes.keys).union(machine.saved).union(machine.blocks.keys))
         } catch is CancellationError {} catch { if !loaded { problem = error.localizedDescription } }
     }
 
@@ -94,7 +96,7 @@ final class SessionModel {
     /// Attaches the panes on the screen and lets go of the others.
     func show(_ shown: Set<String>) {
         for (id, m) in models where !shown.contains(id) { m.stop() }
-        for id in shown { model(id).start() }
+        for id in shown where !isBlock(id) { model(id).start() }
     }
     func leave() { models.values.forEach { $0.stop() } }
     func restart(_ shown: Set<String>) { leave(); show(shown) }
@@ -115,6 +117,12 @@ final class SessionModel {
     func title(of pane: String, in tab: SessionTab) -> String { machine.title(of: pane, in: tab) }
 
     func newTab() async throws { coming = try await machine.newTab(in: ref.session, like: pane); await load() }
+    func openFiles() async throws {
+        guard let pane else { return }
+        coming = try await machine.open("files", beside: pane)
+        machine.refresh()
+        await load()
+    }
     func split(_ axis: Cx.Axis) async throws {
         guard let pane else { return }
         coming = try await machine.split(pane, axis)

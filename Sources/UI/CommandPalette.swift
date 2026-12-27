@@ -286,13 +286,19 @@ struct PaletteLayer: View {
                 command(String(localized: "Split Right"), "rectangle.split.2x1", key: "⌘D", also: "pane", keyboard: true, a.right),
                 command(String(localized: "Split Down"), "rectangle.split.1x2", key: "⇧⌘D", also: "pane", keyboard: true, a.down),
                 command(String(localized: "All Terminals"), "square.grid.2x2", key: "⇧⌘\\", also: "overview", a.overview),
+                command(String(localized: "Show Files Beside"), "folder", also: "folder block browse") { problems.run { try await s.model.openFiles() } },
+                command(String(localized: "Copy Tab Link"), "link", also: "share", keyboard: true, a.link),
+                command(String(localized: "Rename Session"), "pencil", a.rename),
+            ]
+            // For who types, and only a terminal is typed in.
+            if !s.model.isBlock(pane) {
+                all += [
                 command(String(localized: "Write a Message"), "square.and.pencil", key: "⌘E", also: "compose dictate", a.message),
                 command(String(localized: "Send Photo"), "photo", also: "upload image video", a.photos),
                 command(String(localized: "Send File"), "doc", also: "upload", a.files),
                 command(String(localized: "Clear Screen"), "eraser", keyboard: true) { s.model.model(pane).view.clearScreen() },
-                command(String(localized: "Copy Tab Link"), "link", also: "share", keyboard: true, a.link),
-                command(String(localized: "Rename Session"), "pencil", a.rename),
-            ]
+                ]
+            }
             if s.model.order.count > 1 {
                 all += [command(String(localized: "Next Terminal"), "arrow.right", key: "⌘]", keyboard: true) { s.step(1) },
                         command(String(localized: "Previous Terminal"), "arrow.left", key: "⌘[", keyboard: true) { s.step(-1) }]
