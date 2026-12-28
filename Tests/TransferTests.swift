@@ -38,8 +38,9 @@ import Foundation
     check(first == 900_000 && fm.contents(atPath: path) == one, "\(way): an upload goes on where it was", "\(first ?? -1) \(path)")
     check(try fm.contentsOfDirectory(atPath: home.path) == ["a 'b'.bin"], "\(way): and leaves nothing else there")
 
-    // Paused by hand, in the middle; then the app ends.
-    let large = at.appendingPathComponent("large"), whole = Data((0..<150).map { UInt8($0) }.flatMap { [UInt8](repeating: $0, count: 1 << 20) })
+    // Paused by hand, in the middle; then the app ends. Straight over the
+    // loopback a smaller file is there before anyone can pause it.
+    let large = at.appendingPathComponent("large"), whole = Data((0..<(way == "tailscale" ? 400 : 150)).map { UInt8(truncatingIfNeeded: $0) }.flatMap { [UInt8](repeating: $0, count: 1 << 20) })
     try whole.write(to: large)
     let root = at.appendingPathComponent("store")
     var all = Transfers(in: root)

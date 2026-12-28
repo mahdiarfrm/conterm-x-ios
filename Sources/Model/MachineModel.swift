@@ -105,7 +105,7 @@ final class MachineModel: Identifiable {
         try await withTaskCancellationHandler {
             defer { c.close() }
             // Watching first, so nothing falls between it and the lists.
-            var w = Cx.Request(op: .watch); w.on = true; w.others = true; w.device = Self.device
+            var w = Cx.Request(op: .watch); w.on = true; w.others = true; w.device = Self.device; w.confirms = true
             _ = try await c.ask(w)
             try await load()
             state = .ready
@@ -114,7 +114,10 @@ final class MachineModel: Identifiable {
                 // Output comes often and changes one row only.
                 switch try? JSONDecoder().decode(Cx.Event.self, from: data) {
                 case let e? where e.event == .output: printed(e)
-                case let e? where e.event == .browse: offered(e)
+                case let e? where e.event == .browse:
+                    offered(e)
+                    // Heard, so it needn't be kept for when this is back.
+                    if let d = try? JSONEncoder().encode(Cx.Request(op: .ping)) { c.send(.json, d) }
                 case let e? where e.event == .block:
                     if let id = e.block { blockChanges[id, default: 0] += 1 }
                     // Another state may be another name in the list.
