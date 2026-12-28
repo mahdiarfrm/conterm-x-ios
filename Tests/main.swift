@@ -316,6 +316,7 @@ do { try await elsewhere() } catch { check(false, "elsewhere", "\(error)") }
 do { try await parts() } catch { check(false, "parts", "\(error)") }
 do { try await output() } catch { check(false, "output", "\(error)") }
 do { try await offers() } catch { check(false, "offers", "\(error)") }
+do { try await tailnetAfterReinstall() } catch { check(false, "tailnet after a reinstall", "\(error)") }
 do { try await tailnet() } catch { check(false, "tailnet", "\(error)") }
 do { try await ssh() } catch { check(false, "ssh", "\(error)") }
 print(failed == 0 ? "all passed" : "\(failed) failed")

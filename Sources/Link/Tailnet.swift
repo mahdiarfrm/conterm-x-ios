@@ -15,7 +15,7 @@ struct TailnetCore: Sendable {
 /// app from then on.
 @MainActor @Observable
 final class Tailnet {
-    static var shared = Tailnet()
+    static var shared = Tailnet(vault: .keychain)
 
     struct Machine: Decodable, Equatable, Sendable {
         var name = "", dnsName = "", addresses: [String] = [], os = "", online = false, user = 0, login = "", tags: [String] = []
@@ -44,6 +44,7 @@ final class Tailnet {
     @ObservationIgnored private let core: TailnetCore
     @ObservationIgnored private let dir: URL
     @ObservationIgnored private let control: String?
+    @ObservationIgnored private let vault: NodeVault
     @ObservationIgnored private let life = DispatchQueue(label: "cx.tailnet")
     private var started = false
     @ObservationIgnored private var watching: Task<Void, Never>?
@@ -53,8 +54,10 @@ final class Tailnet {
     @ObservationIgnored private var attempt = 0
 
     init(core: TailnetCore = .builtIn, dir: URL = .applicationSupportDirectory.appendingPathComponent("tailnet"),
-         control: String? = ProcessInfo.processInfo.environment["CX_TAILNET_CONTROL"]) {
+         control: String? = ProcessInfo.processInfo.environment["CX_TAILNET_CONTROL"], vault: NodeVault = .none) {
         self.core = core; self.dir = dir; self.control = control
+        // The identity is for the network that gave it.
+        self.vault = control == nil ? vault : .none
     }
 
     var phase: Phase {
@@ -96,8 +99,11 @@ final class Tailnet {
         watch()
     }
 
-    private func start() {
-        guard !started else { return }
+    private var identity: URL { dir.appendingPathComponent("tailscaled.state") }
+
+    /// Whether it begins with the identity of before the app was deleted.
+    @discardableResult private func start() -> Bool {
+        guard !started else { return false }
         started = true
         status = .init(state: .starting)
         var url = dir
@@ -105,9 +111,14 @@ final class Tailnet {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: safe)
         var v = URLResourceValues(); v.isExcludedFromBackup = true
         try? url.setResourceValues(v)
+        var isBack = false
+        if !isSignedIn, let kept = vault.load() {
+            isBack = (try? kept.write(to: identity, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        }
         let core = core, path = dir.path, name = Self.hostname, control = control
         life.async { _ = core.start(path, name, control) }
         watch()
+        return isBack
     }
     private func stop() async {
         started = false
@@ -141,6 +152,7 @@ final class Tailnet {
         let was = phase
         status = s
         if signingIn { follow() }
+        if s.state == .running, was != .running, let d = try? Data(contentsOf: identity) { vault.save(d) }
         // On a bad network it may go back to starting; that changes nothing.
         if phase != was, phase == .running || isLost { changed() }
     }
@@ -152,11 +164,15 @@ final class Tailnet {
     func signIn() {
         guard !signingIn else { return showAgain() }
         signingIn = true; pageClosed = false; problem = nil; shownURL = ""
-        start()
+        let isBack = start()
         attempt += 1
         let mine = attempt
         Task {
             do {
+                // One that is still good needs no page. Asked for a login, the
+                // node would open one all the same.
+                for _ in 0..<80 where isBack && [.off, .starting].contains(status.state) && signingIn && attempt == mine { try? await Task.sleep(for: .milliseconds(100)) }
+                guard signingIn, attempt == mine else { return }
                 try await ask(.init(op: "login"))
                 if signingIn, attempt == mine { follow() }
             } catch { if signingIn, attempt == mine { signingIn = false; problem = error.localizedDescription } }
@@ -202,7 +218,7 @@ final class Tailnet {
         signingIn = false; problem = nil
         do { _ = try await ask(.init(op: "logout")) } catch { problem = error.localizedDescription }
         // Whatever it said, it isn't signed in unless the key is still there.
-        if !isSignedIn { await stop() }
+        if !isSignedIn { vault.save(nil); await stop() }
         changed()
     }
 

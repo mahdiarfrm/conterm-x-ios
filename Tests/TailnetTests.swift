@@ -24,6 +24,39 @@ func tailnetNames() {
           && ["http://login.test/a", "file:///etc", "javascript:1", "https://", ""].allSatisfy { Tailnet.page($0, control: nil) == nil }, "opens no page but an https one")
 }
 
+/// The app is deleted and comes back: the same device, and no page.
+@MainActor func tailnetAfterReinstall() async throws {
+    final class Kept: @unchecked Sendable { var data: Data? }
+    let kept = Kept(), vault = NodeVault(load: { kept.data }, save: { kept.data = $0 }), key = Data("the node's key".utf8)
+    let f = FakeTailnet(), dir = scratch()
+    var pages = 0
+    let t = Tailnet(core: f.core, dir: dir, control: nil, vault: vault)
+    t.showPage = { _, _ in pages += 1 }
+    t.signIn()
+    await until("reinstall: the first time has a page") { pages == 1 }
+    try key.write(to: dir.appendingPathComponent("tailscaled.state"))
+    check(kept.data == nil, "reinstall: nothing is kept before the login")
+    f.set("running")
+    await until("reinstall: the identity is kept") { t.phase == .running && kept.data == key }
+    f.stop()
+
+    let g = FakeTailnet(), again = scratch(), u = Tailnet(core: g.core, dir: again, control: nil, vault: vault)
+    u.showPage = { _, _ in pages += 1 }
+    u.resume()
+    check(u.phase == .off, "reinstall: nobody is signed in unasked")
+    u.signIn()
+    check((try? Data(contentsOf: again.appendingPathComponent("tailscaled.state"))) == key, "reinstall: the node begins with its identity")
+    g.set("running")
+    await until("reinstall: signed in as before") { u.phase == .running && !u.signingIn }
+    check(pages == 1 && !g.asked.contains("login"), "reinstall: without a page")
+    await u.signOut()
+    check(u.phase == .off && kept.data == nil, "reinstall: signing out forgets it")
+
+    let e = Tailnet(core: FakeTailnet().core, dir: scratch(), control: "http://hs:80", vault: NodeVault(load: { key }, save: { _ in check(false, "reinstall: not for another network") }))
+    e.signIn()
+    await e.cancel()
+}
+
 @MainActor func tailnet() async throws {
     let port = UInt16(env["CX_TEST_PORT"]!)!, stranger = UInt16(env["CX_TEST_STRANGER"]!)!
     let f = FakeTailnet(), dir = scratch(), before = Tailnet.shared
