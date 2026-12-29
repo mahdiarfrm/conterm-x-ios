@@ -38,6 +38,26 @@ let env = ProcessInfo.processInfo.environment
     let v = try await m.view(of: b)
     check(v.title == "/" && v.rows?.contains { $0.title == "tmp" } == true, "\(way): it shows a folder", v.title)
     await until("\(way): its change is told") { (m.blockChanges[b] ?? 0) > was && m.blocks[b]?.name == "/" }
+    check(v.place?.trail.map(\.title) == ["/"] && v.place?.typed == "/", "\(way): it says where it is")
+    // A folder and a file in it, made and named as from the list.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cxi-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try Data("hello\n".utf8).write(to: folder.appendingPathComponent("a.txt"))
+    try await m.call(.init(v.place!.call!.method, v.place!.call!.filled(v.place!.into!, folder.path)), of: b)
+    var there = try await m.view(of: b)
+    let make = there.actions!.first { $0.into != nil }!
+    try await m.call(.init(make.call.method, make.call.filled(make.into!, "new")), of: b)
+    there = try await m.view(of: b)
+    check(there.rows?.map(\.id) == ["new", "a.txt"], "\(way): a folder is made with a name", "\(there.rows?.map(\.id) ?? [])")
+    let closer = try await m.look(at: b, row: "a.txt").view
+    check(closer.known.first?.text?.hasPrefix("hello") == true, "\(way): a closer look at a file", "\(closer)")
+    let its = there.choose!
+    try await m.call(.init(its.call.method, its.call.filled(its.into, .list([.text("new"), .text("a.txt")]))), of: b)
+    check(try await m.look(at: b).state[its.at]?.items.compactMap(\.text).sorted() == ["a.txt", "new"], "\(way): what is selected is told")
+    let both = BlockView.Action.common(to: there.rows ?? [])
+    check(both.map(\.many) == ["paths"] && both.first?.call.args?["paths"]?.items.count == 2, "\(way): one call for several rows")
+    try await m.call(.init("go", .object(["path": .text("/")])), of: b)
     let text = try await m.screen(b, last: 3)
     check(text.hasPrefix("/\n") && text.split(separator: "\n").count == 3, "\(way): it is seen as text", text)
     do { try await m.call(.init("go", .object(["path": .text("/nowhere")])), of: b); check(false, "\(way): a refusal is told") }

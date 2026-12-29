@@ -28,10 +28,12 @@ from source. Requires iOS or iPadOS 26 or later.
   tab and **All Terminals**, which shows what is on each; tapped, one grows out of
   its picture.
 - **Blocks.** A pane that is no terminal, such as the files of a folder, is
-  drawn with the list and menus of the phone; a touch copies a file here and
-  shows it. **Show Files Beside** in the palette opens one. A block can also show
-  images, meters, fields and web pages, those of a server on its own machine
-  included.
+  drawn with the list and menus of the phone. A touch looks into a file on its
+  machine, and from there it can be downloaded. The title leads to the folders
+  around it or to a path you type; **Select** in the menu is for several files at
+  once, which are then selected on the Mac too. **Show Files Beside** in the
+  palette opens one. A block can also show images, meters, fields and web pages,
+  those of a server on its own machine included.
 - **Panes of other machines.** A session can have panes that run on another
   machine than the rest of it. They are reached there directly, and one on a
   machine that isn't added yet offers to add it.

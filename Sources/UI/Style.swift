@@ -228,6 +228,8 @@ final class Problems {
     }
 }
 extension View {
+    /// For what isn't prose: a name, a path or an address.
+    func plainTyping() -> some View { textInputAutocapitalization(.never).autocorrectionDisabled() }
     func shows(_ p: Problems) -> some View {
         sensoryFeedback(.error, trigger: p.text) { _, now in now != nil }
         .alert("That didn't work", isPresented: Binding(get: { p.text != nil }, set: { if !$0 { p.text = nil } })) {} message: { Text(p.text ?? "") }

@@ -355,10 +355,6 @@ struct MachineEditor: View {
     }
 }
 
-private extension View {
-    func plainTyping() -> some View { textInputAutocapitalization(.never).autocorrectionDisabled() }
-}
-
 /// Asked the first time a machine is reached over ssh.
 private struct HostKeyQuestion: ViewModifier {
     @State private var trust = HostKeyTrust.shared
