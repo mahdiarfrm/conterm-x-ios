@@ -182,7 +182,7 @@ final class Fleet {
         case waiting, working, done, idle
         var id: Int { rawValue }
         init(_ a: Cx.Agent?) {
-            self = switch a?.phase { case .attention: .waiting; case .working: .working; case .ready: .done; case nil: .idle }
+            self = switch a?.phase { case .attention: .waiting; case .working: .working; case .ready: a?.stopped == true ? .idle : .done; case nil: .idle }
         }
     }
 
