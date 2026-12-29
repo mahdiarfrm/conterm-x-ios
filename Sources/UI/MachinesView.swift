@@ -23,7 +23,7 @@ struct MachineList: View {
         List {
             ForEach(fleet.machines) { m in
                 Button { editing = m.machine } label: {
-                    Entry(title: Text(m.machine.name), detail: Text(m.machine.detail)) { mark(m) } tail: { Text(state(m)).contentTransition(.interpolate).moves(with: m.state) }
+                    Entry(title: Text(m.machine.name), detail: Text(m.machine.detail)) { mark(m) } tail: { Text(state(m)).foregroundStyle({ if case .lost = m.state { Color.alarm } else { Color.detail } }()).contentTransition(.interpolate).moves(with: m.state) }
                         .lineLimit(1)
                 }
                 .tint(.primary)
@@ -73,7 +73,7 @@ struct MachineList: View {
             switch m.state {
             case .ready: Image(systemName: m.kind.symbol).transition(.swap)
             case .connecting: DotMark(size: 26, form: .connecting).transition(.swap)
-            case .lost: Image(systemName: "exclamationmark.triangle").transition(.swap)
+            case .lost: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.alarm).transition(.swap)
             }
         }
         .moves(Motion.pop, with: m.state)

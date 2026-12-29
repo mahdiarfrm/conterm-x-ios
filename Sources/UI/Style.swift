@@ -47,6 +47,9 @@ extension Color {
     /// system label: those fade in a sidebar whose window isn't in front.
     static let detail = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.67, alpha: 1) : .init(white: 0.36, alpha: 1) })
     static let text = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .init(white: 0.97, alpha: 1) : .init(white: 0.06, alpha: 1) })
+    /// The one red for a machine that doesn't answer, on both grounds. Colour is
+    /// for status alone.
+    static let alarm = Color(.sRGB, red: 1.0, green: 0.16, blue: 0.14)
 }
 
 /// Behind every list: black or near white, and a little of the welcome's light.

@@ -38,7 +38,10 @@ struct Opening: View {
                 Color(uiColor: .terminal).opacity(gone ? 0 : 1)
                 if !flown {
                     Group {
-                        halo.position(middle).opacity(form == .connecting ? 1 : 0).animation(.smooth(duration: 0.6), value: form)
+                        // Red while the machine doesn't answer, a soft light the
+                        // way the news glow is, where its first lines would come.
+                        halo(form == .lost ? .alarm : (scheme == .dark ? .white : .black), base: form == .lost ? 0.17 : (scheme == .dark ? 0.13 : 0.07))
+                            .position(middle).opacity(form == .connecting || form == .lost ? 1 : 0).animation(.smooth(duration: 0.6), value: form)
                         DotFieldView(form: form, side: 132, middle: middle, landing: Self.lines(in: whole))
                         words.frame(maxWidth: 320).position(x: middle.x, y: middle.y + 172).opacity(form == .connected ? 0 : 1)
                     }
@@ -74,11 +77,10 @@ struct Opening: View {
     }
 
     /// The dots give a little light.
-    private var halo: some View {
-        let c: Color = scheme == .dark ? .white : .black
-        return Circle().fill(RadialGradient(stops: (0...10).map { i in
+    private func halo(_ c: Color, base: Double) -> some View {
+        Circle().fill(RadialGradient(stops: (0...10).map { i in
             let r = Double(i) / 10
-            return .init(color: c.opacity((scheme == .dark ? 0.13 : 0.07) * Aurora.fall(r)), location: r)
+            return .init(color: c.opacity(base * Aurora.fall(r)), location: r)
         }, center: .center, startRadius: 0, endRadius: 210))
         .frame(width: 420, height: 420).allowsHitTesting(false).accessibilityHidden(true)
     }

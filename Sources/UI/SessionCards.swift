@@ -267,7 +267,8 @@ struct MachineNotice: View {
     var body: some View {
         let shut = why == TCPLink.shut.errorDescription
         Notice(model.machine.name, detail: shut ? String(localized: "Access is off") : why ?? String(localized: "Connecting")) {
-            if why == nil { DotMark(form: .connecting).transition(.swap) } else { Image(systemName: "exclamationmark.triangle").transition(.swap) }
+            if why == nil { DotMark(form: .connecting).transition(.swap) }
+            else { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(shut ? Color.detail : Color.alarm).transition(.swap) }
         } action: {
             if shut { Button("Turn On…") { explains = true }.transition(.swap) }
             else if why != nil { Button("Retry") { model.retry() }.transition(.swap) }
