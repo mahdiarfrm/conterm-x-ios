@@ -11,7 +11,11 @@ public enum Cx {
     /// to the user, so it is sent only from a pane of the app's.
     public enum Link: String, Sendable {
         case connecting = "cx:connecting", connected = "cx:connected", lost = "cx:lost"
+        /// Connected, but it no longer answers.
+        case quiet = "cx:quiet"
     }
+    /// In the same way: the terminal has all of what was on the pane's screen.
+    public static let drawn = "cx:drawn"
 
     /// Bumped only for changes an older peer would misread. New optional
     /// JSON fields do not count: the server outlives app updates, so an old
@@ -29,6 +33,8 @@ public enum Cx {
         case exit = 0x58    // X: server -> client, Int32 status
         case detach = 0x44  // D: server -> client, another client took over
         case event = 0x45   // E: server -> client, after `watch`
+        case viewers = 0x56 // V: server -> client of a program's stream, Int32: how many look at its terminal
+        case typed = 0x54   // T: client of a program's stream -> server: some of what it sends was typed by the user
     }
 
     public struct Size: Codable, Equatable, Sendable {
@@ -75,7 +81,9 @@ public enum Cx {
                                                       // What happened in a session, and going back in it.
                                                       timeline, undo, branch,
                                                       // A copy kept up to date on another machine.
-                                                      mirror }
+                                                      mirror,
+                                                      // Files on their way to or from another machine.
+                                                      transfers }
         public var v = Cx.protocolVersion
         public var op: Op
         public var id: String?
@@ -85,6 +93,10 @@ public enum Cx {
         public var env: [String: String]?
         /// Attach only if the pane is already running.
         public var existingOnly: Bool?
+        /// `attach`: not to the terminal but to this other stream of the block's
+        /// contract. Only what has said that there is one can be asked for it: an
+        /// older server gives the terminal.
+        public var stream: String?
         public var text: String?
         /// The record `put` stores.
         public var session: SessionInfo?
@@ -116,9 +128,17 @@ public enum Cx {
         /// events too. `read`: with its colours, which an older server leaves
         /// out.
         public var on: Bool?
+        /// `read`: what the terminal has as it is, at once. Otherwise a program
+        /// that an app draws itself first draws its terminal again, and that app
+        /// shows this for a moment.
+        public var asIs: Bool?
         /// `attach`, `send`, `watch`: the phone or tablet that asks, by an ID it
         /// made up. Files for the user go to the one they typed on last.
         public var device: String?
+        /// `browse`: `phone` or `mac`, when it is for one of them and not for
+        /// where the user is. The answer's text is `phone`, or `later` when it
+        /// waits for one that isn't connected.
+        public var target: String?
         /// `regroup`: the change, to the session `id`.
         public var regroup: Regroup?
         public var block: BlockRequest?
@@ -152,6 +172,9 @@ public enum Cx {
         /// `watch`: first what happened after this number in this journal.
         public var after: UInt64?
         public var journal: String?
+        /// `transfers`: what `cx` tells of one, and which end it tells.
+        public var transfer: Transfer?
+        public var teller: TransferTeller?
         public init(op: Op, id: String? = nil) { self.op = op; self.id = id }
     }
 
@@ -175,6 +198,8 @@ public enum Cx {
         public var tool: String
         public var phase: Phase
         public var transcript: String?
+        /// It is ready because its turn was broken off, not because it is done.
+        public var stopped: Bool?
         public init(tool: String, phase: Phase, transcript: String? = nil) {
             self.tool = tool; self.phase = phase; self.transcript = transcript
         }
@@ -192,8 +217,10 @@ public enum Cx {
         /// The machine it runs on, when not the one that keeps the session. As
         /// `cx -S` takes it, from where the session is looked at.
         public var host: String?
-        public init(pane: String, beside: String? = nil, axis: Axis? = nil, cwd: String? = nil, type: String? = nil, host: String? = nil) {
-            self.pane = pane; self.beside = beside; self.axis = axis; self.cwd = cwd; self.type = type; self.host = host
+        /// What a terminal has besides, for an app that can draw its program.
+        public var streams: [String]?
+        public init(pane: String, beside: String? = nil, axis: Axis? = nil, cwd: String? = nil, type: String? = nil, host: String? = nil, streams: [String]? = nil) {
+            self.pane = pane; self.beside = beside; self.axis = axis; self.cwd = cwd; self.type = type; self.host = host; self.streams = streams
         }
     }
 
@@ -342,6 +369,8 @@ public enum Cx {
         public var line: String?
         /// When it last printed something, in seconds since 1970.
         public var changed: Double?
+        /// How many things in it aren't saved, for a block that says so.
+        public var unsaved: Int?
         public init(id: String, pid: Int32, size: Size, attached: Bool,
                     cwd: String?, title: String?, created: Date) {
             self.id = id; self.pid = pid; self.size = size; self.attached = attached
@@ -365,6 +394,10 @@ public enum Cx {
         /// Shown in a window, or was when the app last went away; such a
         /// session reopens with the app. False once detached.
         public var open: Bool
+        /// The same of a window on another machine. It makes no difference to
+        /// the app here until this machine restarts: then the session is to be
+        /// found where its shells are. Left out by what shows no windows.
+        public var openElsewhere: Bool?
         public var updated: Date
         /// The app's own description of tabs, splits and history.
         public var layout: Data?
@@ -392,6 +425,9 @@ public enum Cx {
         public var host: String?
         /// The agent in it that most wants the user, if there is one.
         public var agent: Agent?
+        /// The streams that panes of it have besides their terminal, for an app
+        /// that can draw the program itself. Filled in by the server too.
+        public var streams: [String: [String]]?
         public init(id: String, label: String?, title: String, cwd: String?, tabs: Int,
                     panes: [String], open: Bool, updated: Date = Date(), layout: Data? = nil) {
             self.id = id; self.label = label; self.title = title; self.cwd = cwd
@@ -561,6 +597,8 @@ public enum Cx {
         public var number: UInt64?
         /// `watch`: not everything since `after` is known any more, so look anew.
         public var missed: Bool?
+        /// The oldest first.
+        public var transfers: [Transfer]?
         public init(ok: Bool, error: String? = nil) { self.ok = ok; self.error = error }
     }
 

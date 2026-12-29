@@ -24,7 +24,7 @@
 
 ## Build and test
 - `bash scripts/test.sh` runs the checks against a private server; `scripts/catalyst.sh` runs the app on a Mac.
-- `Protocol.swift`, `Block.swift`, `BlockView.swift` and `Arrangement.swift` in `Sources/CxCore` are copies from conterm-x, the last of its `Layout.swift`. Change them there first, then copy them.
+- `Protocol.swift`, `Block.swift`, `BlockView.swift`, `KeyChord.swift`, `Arrangement.swift` and `TransferNews.swift` in `Sources/CxCore` are copies from conterm-x, the last two of its `Layout.swift` and `Transfer.swift`. Change them there first, then copy them.
 
 ## Version
 - Raise the version with every change to the app, in the same piece of work: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `ContermX.xcodeproj/project.pbxproj`, each in both configurations.

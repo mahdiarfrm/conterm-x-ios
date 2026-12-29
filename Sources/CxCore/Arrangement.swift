@@ -42,6 +42,9 @@ public struct Arrangement: Equatable, Sendable {
     public var panes: [String] { tabs.flatMap(\.panes) }
     /// The machines of the panes that run on another than the session is kept on.
     public var hosts: [String: String] { tabs.reduce(into: [:]) { $1.tree?.addHosts(to: &$0) } }
+    /// The terminals on the machine that keeps the session, and the folder each
+    /// was in.
+    public var terminals: [(id: String, folder: String?)] { tabs.flatMap { $0.tree?.terminals ?? [] } }
 }
 
 extension Arrangement.Tab {
@@ -58,6 +61,12 @@ extension Arrangement.Node {
     }
     public var panes: [String] { leaves.compactMap { $0 } }
     func has(_ id: String) -> Bool { leaves.contains(id) }
+    fileprivate var terminals: [(id: String, folder: String?)] {
+        switch self {
+        case .leaf(let id, let its): if let id, its["type"]?.text == nil, its["host"]?.text == nil { [(id, its["cwd"]?.text)] } else { [] }
+        case .split(_, _, let a, let b, _): a.terminals + b.terminals
+        }
+    }
     fileprivate func addHosts(to all: inout [String: String]) {
         switch self {
         case .leaf(let id, let its): if let id, let h = its["host"]?.text { all[id] = h }
@@ -158,6 +167,8 @@ public struct LayoutChange: Codable, Equatable, Sendable {
     public var type: String?
     /// See `Placement.host`.
     public var host: String?
+    /// See `Placement.streams`.
+    public var streams: [String]?
     /// Of the tab it gets.
     public var title: String?
     public var direction: Direction?
@@ -210,7 +221,7 @@ public struct LayoutChange: Codable, Equatable, Sendable {
         }
     }
 
-    public var placement: Cx.Placement? { pane.map { .init(pane: $0, beside: other, axis: axis, cwd: cwd, type: type, host: host) } }
+    public var placement: Cx.Placement? { pane.map { .init(pane: $0, beside: other, axis: axis, cwd: cwd, type: type, host: host, streams: streams) } }
 }
 
 extension Arrangement {
@@ -327,6 +338,9 @@ extension Arrangement {
 
     public var data: Data? {
         var o = rest
+        // A moment of the history has no window's place, and the app reads no
+        // layout without one.
+        o["frame"] = o["frame"] ?? .text("")
         o["selectedIndex"] = .integer(selected)
         o["groups"] = groups.isEmpty ? nil : .list(groups.map { .object(["id": .text($0.id), "name": .text($0.name)]) })
         o["tabs"] = .list(tabs.map { t in

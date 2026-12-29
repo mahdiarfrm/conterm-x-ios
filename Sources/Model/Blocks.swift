@@ -11,11 +11,12 @@ extension MachineModel {
     }
 
     func view(of id: String) async throws -> BlockView { try await look(at: id).view }
-    /// With its state, which a page of its own may want.
-    func look(at id: String) async throws -> (view: BlockView, state: JSON) {
+    /// With its state, which a page of its own may want. `row`: more of that one
+    /// instead, for a row that says there is a view of it.
+    func look(at id: String, row: String? = nil) async throws -> (view: BlockView, state: JSON) {
         let info = try await block(.init(.inspect, id: id))
         guard let contract = info.contract, contract.isVisible,
-              let v = try await block(.init(.call, id: id, method: BlockView.method.name)).result
+              let v = try await block(.init(.call, id: id, method: BlockView.method.name, args: row.map { .object(["of": .text($0)]) })).result
         else { throw LinkError(String(localized: "It has nothing to show.")) }
         do { return (try BlockView(v, of: contract), info.blocks?.first?.state ?? .object([:])) } catch { throw LinkError("\(error)") }
     }
@@ -26,9 +27,18 @@ extension MachineModel {
     func picture(_ p: BlockView.Part) async throws -> Data {
         if let d = p.data { return Data(base64Encoded: d) ?? Data() }
         guard let file = p.file else { return Data() }
-        let to = FileManager.default.temporaryDirectory.appendingPathComponent("block-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: to) }
-        let most: Int64 = 64 << 20
+        let to = try await copy(of: file)
+        defer { try? FileManager.default.removeItem(at: to.deletingLastPathComponent()) }
+        return try Data(contentsOf: to)
+    }
+    /// A file of the machine in a folder of its own, under its name, by which
+    /// others know what it is. Whoever asks for it removes the folder.
+    func copy(of file: String) async throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("block-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var isWhole = false
+        defer { if !isWhole { try? FileManager.default.removeItem(at: folder) } }
+        let to = folder.appendingPathComponent((file as NSString).lastPathComponent), most: Int64 = 64 << 20
         try await withThrowingTaskGroup(of: Void.self) { g in
             let (sizes, size) = AsyncStream<Int64>.makeStream()
             g.addTask { [machine] in
@@ -36,10 +46,11 @@ extension MachineModel {
                 try await machine.fetch(file, into: to, stamp: nil, began: { _, n, _ in size.yield(n); size.finish() }, progress: { _ in })
             }
             // Known before the first of it comes.
-            for await n in sizes where n > most { g.cancelAll(); throw LinkError(String(localized: "The image is too large.")) }
+            for await n in sizes where n > most { g.cancelAll(); throw LinkError(String(localized: "It is too large to look into.")) }
             try await g.waitForAll()
         }
-        return try Data(contentsOf: to)
+        isWhole = true
+        return to
     }
     /// Its folder is that of the pane it opens beside.
     func open(_ type: String, beside pane: String) async throws -> String? {

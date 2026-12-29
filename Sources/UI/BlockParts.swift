@@ -1,7 +1,8 @@
+import QuickLook
 import SwiftUI
 
-/// A view of several parts, one below the other. A page that is all there is
-/// fills the screen.
+/// A view of several parts, one below the other. A page or a file that is all
+/// there is fills the screen.
 struct BlockParts: View {
     let machine: MachineModel
     let parts: [BlockView.Part], state: JSON
@@ -14,6 +15,8 @@ struct BlockParts: View {
     var body: some View {
         if parts.count == 1, parts[0].kind == BlockView.Kind.page.rawValue, parts[0].height == nil {
             page(parts[0], margin: 16)
+        } else if parts.count == 1, parts[0].kind == BlockView.Kind.file.rawValue, parts[0].height == nil {
+            FilePart(machine: machine, part: parts[0])
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) { ForEach(Array(parts.enumerated()), id: \.offset) { _, p in part(p) } }
@@ -42,6 +45,7 @@ struct BlockParts: View {
             case .rows: VStack(spacing: 0) { ForEach(p.rows ?? []) { row($0).frame(minHeight: 44) } }
             case .meter: ProgressView(value: p.value ?? 0).tint(Color.text).accessibilityLabel(p.title ?? "")
             case .field: FieldPart(part: p, call: call)
+            case .file: FilePart(machine: machine, part: p).frame(height: p.height ?? 480).clipShape(.rect(cornerRadius: 16, style: .continuous))
             case nil: EmptyView()
             }
         }
@@ -151,5 +155,49 @@ private struct ImagePart: View {
                 problem = image == nil ? String(localized: "This is no image.") : nil
             } catch is CancellationError {} catch { image = nil; problem = error.localizedDescription }
         }
+    }
+}
+
+/// A file as the system shows one of its kind.
+private struct FilePart: View {
+    let machine: MachineModel
+    let part: BlockView.Part
+    @State private var file: URL?
+    @State private var problem: String?
+    var body: some View {
+        ZStack {
+            if let file { Paper(file: file).id(file) }
+            else if let problem { Text(problem).font(.subheadline).foregroundStyle(Color.detail).multilineTextAlignment(.center).padding(16) }
+            else { DotMark(size: 40, form: .connecting) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityLabel(part.about ?? "")
+        .task(id: (part.file ?? "") + " " + (part.version ?? "")) {
+            do {
+                let new = try await machine.copy(of: part.file ?? "")
+                guard !Task.isCancelled else { return drop(new) }
+                drop(file)
+                file = new; problem = nil
+            } catch is CancellationError {} catch { drop(file); file = nil; problem = error.localizedDescription }
+        }
+        .onDisappear { drop(file); file = nil }
+    }
+    private func drop(_ f: URL?) { if let f { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) } }
+
+    private struct Paper: UIViewControllerRepresentable {
+        let file: URL
+        final class Source: NSObject, QLPreviewControllerDataSource {
+            let file: URL
+            init(_ file: URL) { self.file = file }
+            func numberOfPreviewItems(in _: QLPreviewController) -> Int { 1 }
+            func previewController(_: QLPreviewController, previewItemAt _: Int) -> any QLPreviewItem { file as NSURL }
+        }
+        func makeCoordinator() -> Source { Source(file) }
+        func makeUIViewController(context: Context) -> QLPreviewController {
+            let c = QLPreviewController()
+            c.dataSource = context.coordinator
+            return c
+        }
+        func updateUIViewController(_: QLPreviewController, context _: Context) {}
     }
 }

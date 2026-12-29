@@ -43,7 +43,9 @@ import Foundation
     check(now["visits"]?.integer == 1, "parts: a method answers")
     let image = try await m.picture(v.known[1])
     check(image == page, "parts: an image's file comes whole")
-    do { _ = try await m.picture(.init(kind: "image", file: "/nowhere.png")); check(false, "parts: a missing one is refused") }
+    var missing = BlockView.Part(.image)
+    missing.file = "/nowhere.png"
+    do { _ = try await m.picture(missing); check(false, "parts: a missing one is refused") }
     catch { check(!error.localizedDescription.isEmpty, "parts: a missing one is refused") }
 
     // A row that names a pane leads to it, wherever that is shown.

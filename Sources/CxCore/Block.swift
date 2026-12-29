@@ -57,8 +57,11 @@ public struct BlockContract: Codable, Sendable, Equatable {
         public var required: Bool?
         /// The only values a text may have.
         public var options: [String]?
-        public init(_ name: String, _ kind: Kind, _ about: String, required: Bool? = nil, options: [String]? = nil) {
-            self.name = name; self.kind = kind; self.about = about; self.required = required; self.options = options
+        /// A text, or a list of them, that names files: whoever types one in a
+        /// folder means what it is from there.
+        public var path: Bool?
+        public init(_ name: String, _ kind: Kind, _ about: String, required: Bool? = nil, options: [String]? = nil, path: Bool? = nil) {
+            self.name = name; self.kind = kind; self.about = about; self.required = required; self.options = options; self.path = path
         }
     }
     /// What calling a method does to the world, for who has to allow it.
@@ -77,19 +80,36 @@ public struct BlockContract: Codable, Sendable, Equatable {
     /// Bytes without an end, over a connection of their own.
     public struct Stream: Codable, Sendable, Equatable {
         public var name: String, about: String
-        public init(_ name: String, _ about: String) { self.name = name; self.about = about }
+        /// The field of the state that says where the program's own socket is.
+        /// Nil for the terminal, which is the server's.
+        public var at: String?
+        public init(_ name: String, _ about: String, at: String? = nil) { self.name = name; self.about = about; self.at = at }
     }
+    /// Those that the block's program has by itself, by name.
+    public var programStreams: [String] { streams.filter { $0.at != nil }.map(\.name) }
 
     /// The version of what a block and those who use it can count on: the fields
     /// here, the parts of a view, and what a file can say and call. What a
     /// version has stays as it is; each addition makes the next one.
-    public static let version = 1
+    public static let version = 4
 
     public var type: String, about: String
     /// The version it was made for. Nil from a server of before there were any.
     public var api: Int?
     /// What opening one takes.
     public var takes: [Field]
+    /// The method that one which is there already is given that with, instead of
+    /// opening another.
+    public var again: String?
+    /// What would be lost if it ended now.
+    public struct Unsaved: Codable, Sendable, Equatable {
+        /// The field of the state that has the names of it.
+        public var at: String
+        /// Saves all of it.
+        public var save: BlockView.Call
+        public init(at: String, save: BlockView.Call) { self.at = at; self.save = save }
+    }
+    public var unsaved: Unsaved?
     public var state: [Field]
     public var methods: [Method]
     public var events: [Event]
@@ -121,8 +141,12 @@ public struct BlockContract: Codable, Sendable, Equatable {
             && s.utf8.allSatisfy { (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == 0x2D || $0 == 0x5F }
     }
 
-    /// What is wrong with the contract itself.
-    public var problem: String? {
+    /// What is wrong with the contract as a file gives it.
+    public var problem: String? { flaw ?? clash }
+
+    /// What is wrong with it by itself, also when the terminal's part has been
+    /// added: a name that both have is then there twice.
+    public var flaw: String? {
         if let api, api < 1 { return "api is the version of the contract the file was written for, from 1" }
         if let api, api > Self.version {
             return "it needs version \(api) of the block contract, and this Conterm X has \(Self.version); update Conterm X"
@@ -136,12 +160,28 @@ public struct BlockContract: Codable, Sendable, Equatable {
             guard Self.isName(m.name) else { return "“\(m.name)” can't be the name of a method; use a-z, 0-9, - and _" }
             if let p = fields(m.takes, "what \(m.name) takes") ?? fields(m.gives, "what \(m.name) gives") { return p }
         }
+        if let unsaved {
+            guard state.contains(where: { $0.name == unsaved.at && $0.kind == .list }) else { return "unsaved is at “\(unsaved.at)”, which is no list in the state" }
+            do { _ = try method(unsaved.save.method).takes.check(unsaved.save.args ?? .null, of: unsaved.save.method) } catch { return "unsaved: \(error)" }
+        }
+        if let again {
+            guard let m = methods.first(where: { $0.name == again }) else { return "again names the method “\(again)”, which there is not" }
+            for f in takes where !m.takes.contains(where: { $0.name == f.name && $0.kind == f.kind }) {
+                return "\(again) has to take “\(f.name)” too, as opening one does"
+            }
+        }
         for e in events {
             guard Self.isName(e.name) else { return "“\(e.name)” can't be the name of an event; use a-z, 0-9, - and _" }
             if Self.common.contains(where: { $0.name == e.name }) { return "every block has the event “\(e.name)” already" }
             if let p = fields(e.gives, "what \(e.name) gives") { return p }
         }
-        return clash
+        if Set(streams.map(\.name)).count < streams.count { return "streams names something twice, or the terminal, which is there by itself" }
+        for s in streams where s.at != nil {
+            guard Self.isName(s.name) else { return "“\(s.name)” can't be the name of a stream; use a-z, 0-9, - and _" }
+            guard isAttachable else { return "streams are of the program in a terminal, and there is none: add terminal = …" }
+            guard state.contains(where: { $0.name == s.at && $0.kind == .text }) else { return "\(s.name) is said to be at \(s.at ?? ""), which is no text in the state" }
+        }
+        return nil
     }
 }
 
@@ -176,6 +216,7 @@ extension BlockContract.Field {
     public func read(_ s: String) -> JSON? {
         switch kind {
         case .text: fit(.text(s))
+        case .flag: ["true", "on", "yes"].contains(s) ? .flag(true) : ["false", "off", "no"].contains(s) ? .flag(false) : nil
         case .any: (try? JSONDecoder().decode(JSON.self, from: Data(s.utf8))) ?? .text(s)
         default: (try? JSONDecoder().decode(JSON.self, from: Data(s.utf8))).flatMap(fit)
         }
@@ -326,7 +367,7 @@ public enum BlockHost {
         public var close: Bool?
         public init() {}
     }
-    /// A program to run in the block's terminal.
+    /// A program to run in the block's terminal. Without a command it is the shell.
     public struct Program: Codable, Sendable {
         public var command: String?, folder: String?, env: [String: String]?
         public init(command: String?, folder: String?, env: [String: String]?) { self.command = command; self.folder = folder; self.env = env }
@@ -334,6 +375,9 @@ public enum BlockHost {
     public struct Say: Codable, Sendable {
         /// The first thing said, or `error` when the file is no block.
         public var contract: BlockContract?
+        /// With the contract, when there is nothing to the block but a program:
+        /// the server runs that itself and lets go of the block's own process.
+        public var declares: Program?
         /// With the contract: what it wants to hear of its terminal.
         public var hears: [String]?
         public var opened: Bool?
