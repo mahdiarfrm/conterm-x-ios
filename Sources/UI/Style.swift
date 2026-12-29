@@ -205,7 +205,7 @@ struct StateMark: View {
     let group: Fleet.Group
     var body: some View {
         ZStack {
-            if group == .working { Working().font(.system(size: 17, weight: .bold)).foregroundStyle(Color.text).transition(.swap) }
+            if group == .working { DotSphere(size: 18).transition(.swap) }
             else {
                 Image(systemName: group.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(group == .idle ? Color.detail : group.tint)
                     .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: group)

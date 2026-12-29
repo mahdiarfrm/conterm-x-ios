@@ -84,7 +84,7 @@ struct SessionRow: View {
                     Spacer(minLength: 0)
                     switch said.state {
                     case .waiting: NeedsYou().transition(.swap)
-                    case .working: Working().font(.system(size: 15, weight: .bold)).foregroundStyle(Color.detail).transition(.swap)
+                    case .working: DotSphere(size: 16).transition(.swap)
                     case .done:
                         HStack(spacing: 5) {
                             Age(since: said.changed)

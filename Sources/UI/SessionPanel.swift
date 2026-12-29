@@ -79,6 +79,8 @@ struct SessionPanel: View {
 
     private func row(_ p: String, in tab: SessionTab) -> some View {
         let info = machine.info(p), here = p == model.pane, title = model.title(of: p, in: tab), group = Fleet.Group(info?.agent)
+        // A command that runs by itself, only where no agent speaks for the pane.
+        let work = group == .idle ? PaneActivity(info) : nil
         return HStack(spacing: 10) {
             PaneMark(info: info, block: machine.block(p))
             VStack(alignment: .leading, spacing: 1) {
@@ -86,6 +88,15 @@ struct SessionPanel: View {
                 HStack(spacing: 0) {
                     // The words are for those that want something or are busy.
                     if group == .waiting || group == .working { Text(group.title).foregroundStyle(group == .waiting ? group.tint : Color.detail).layoutPriority(1) }
+                    if let work {
+                        HStack(spacing: 5) {
+                            DotMotion(work.figure, size: 15)
+                            Text(work.title)
+                            Text(work.began, style: .timer).monospacedDigit()
+                        }
+                        .layoutPriority(1)
+                        if machine.block(p) != nil || machine.host(of: p) != nil || Program.place(info, under: title) != nil { Text(verbatim: " · ").fixedSize() }
+                    }
                     if let b = machine.block(p) { Text(b.type.prefix(1).uppercased() + b.type.dropFirst()) }
                     if let h = machine.host(of: p) {
                         if group == .waiting || group == .working || machine.block(p) != nil { Text(verbatim: " · ").fixedSize() }

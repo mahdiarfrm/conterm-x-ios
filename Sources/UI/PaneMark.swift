@@ -33,8 +33,3 @@ private struct Breathing: ViewModifier {
     }
 }
 
-/// An agent at work.
-struct Working: View {
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View { Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeat(.continuous), isActive: !still) }
-}
