@@ -22,6 +22,8 @@ struct SessionPill: View {
 
     struct Actions {
         let overview, message, tab, right, down, photos, files, browse, link, close, rename: () -> Void
+        /// The block of a type, here or beside the terminal.
+        let open: (String) -> Void
         /// What was sent and received. Without it there is no button for it.
         var transfers: (() -> Void)?
     }

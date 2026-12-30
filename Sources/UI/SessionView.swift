@@ -79,6 +79,7 @@ struct SessionView: View {
                     if step == "next" { model.step(1) }
                     if step == "closing" { actions.close() }
                     if step == "browse" { browsing = true }
+                    if step.hasPrefix("block@") { actions.open(String(step.dropFirst(6))) }
                     if step == "pick", overview, let p = model.order.last { pick(ref, p) }
                     if step == "other", overview, let i = fleet.items().last(where: { $0.ref != ref }), let p = i.session.panes.first { pick(i.ref, p) }
                 }
@@ -234,6 +235,7 @@ struct SessionView: View {
               photos: { pickingPhotos = true }, files: { pickingFiles = true }, browse: { browsing = true },
               link: { if let p = model.pane { copy(machine.link(to: model.ref.session, pane: p)) } },
               close: { closing = model.pane }, rename: { name = model.name; renaming = true },
+              open: { type in problems.run { try await model.open(type) } },
               transfers: { Transfers.shared.open() })
     }
 

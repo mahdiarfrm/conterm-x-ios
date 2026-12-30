@@ -127,9 +127,11 @@ final class SessionModel {
     func title(of pane: String, in tab: SessionTab) -> String { machine.title(of: pane, in: tab) }
 
     func newTab() async throws { coming = try await machine.newTab(in: ref.session, like: pane); await load() }
-    func openFiles() async throws {
+    /// Goes to the block of a type that is here, or opens one beside the pane.
+    func open(_ type: String) async throws {
         guard let pane else { return }
-        coming = try await machine.open("files", beside: pane)
+        if let there = order.first(where: { machine.block($0)?.type == type }) { self.pane = there; return }
+        coming = try await machine.open(type, beside: pane)
         machine.refresh()
         await load()
     }

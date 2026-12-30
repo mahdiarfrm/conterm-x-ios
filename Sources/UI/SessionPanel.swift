@@ -125,19 +125,22 @@ struct SessionPanel: View {
     private var isBlock: Bool { model.pane.map(model.isBlock) ?? false }
     @ViewBuilder private var more: some View {
         let none = model.pane == nil, isBlock = isBlock
-        wide("Split Right", "rectangle.split.2x1", 0, actions.right).disabled(none)
-        wide("Split Down", "rectangle.split.1x2", 1, actions.down).disabled(none)
+        wide("Review Changes", "arrow.triangle.branch", 0) { actions.open("review") }.disabled(none)
+        wide("To Do", "checkmark.rectangle.stack", 1) { actions.open("todo") }.disabled(none)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)
-        wide("Send File", "doc", 2, actions.files).disabled(isSending || none || isBlock)
-        if let transfers = actions.transfers { wide("Transfers", "arrow.up.arrow.down", 3, transfers) }
-        wide("Copy Tab Link", "link", 4, actions.link).disabled(none)
+        wide("Split Right", "rectangle.split.2x1", 2, actions.right).disabled(none)
+        wide("Split Down", "rectangle.split.1x2", 3, actions.down).disabled(none)
+        Divider().padding(.horizontal, 12).padding(.vertical, 4)
+        wide("Send File", "doc", 4, actions.files).disabled(isSending || none || isBlock)
+        if let transfers = actions.transfers { wide("Transfers", "arrow.up.arrow.down", 5, transfers) }
+        wide("Copy Tab Link", "link", 6, actions.link).disabled(none)
         if let p = model.pane {
             GroupMenu(pane: p, group: model.tab?.group, session: model.ref.session, machine: machine, editor: editor)
-                .labelStyle(WideLabel()).buttonStyle(Pressed()).modifier(Following(order: 5))
+                .labelStyle(WideLabel()).buttonStyle(Pressed()).modifier(Following(order: 7))
         }
-        wide("Rename Session", "pencil", 6, actions.rename)
+        wide("Rename Session", "pencil", 8, actions.rename)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)
-        wide("Close Terminal", "xmark", 7, role: .destructive, actions.close).foregroundStyle(.red).disabled(none)
+        wide("Close Terminal", "xmark", 9, role: .destructive, actions.close).foregroundStyle(.red).disabled(none)
     }
 
     private func wide(_ title: LocalizedStringKey, _ symbol: String, _ order: Int, role: ButtonRole? = nil, _ f: @escaping () -> Void) -> some View {

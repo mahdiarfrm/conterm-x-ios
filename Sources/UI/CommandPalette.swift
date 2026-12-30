@@ -286,7 +286,9 @@ struct PaletteLayer: View {
                 command(String(localized: "Split Right"), "rectangle.split.2x1", key: "⌘D", also: "pane", keyboard: true, a.right),
                 command(String(localized: "Split Down"), "rectangle.split.1x2", key: "⇧⌘D", also: "pane", keyboard: true, a.down),
                 command(String(localized: "All Terminals"), "square.grid.2x2", key: "⇧⌘\\", also: "overview", a.overview),
-                command(String(localized: "Show Files Beside"), "folder", also: "folder block browse") { problems.run { try await s.model.openFiles() } },
+                command(String(localized: "Show Files Beside"), "folder", also: "folder block browse") { problems.run { try await s.model.open("files") } },
+                command(String(localized: "Review Changes"), "arrow.triangle.branch", also: "git diff comment agent") { problems.run { try await s.model.open("review") } },
+                command(String(localized: "To Do"), "checkmark.rectangle.stack", also: "list tasks agent next") { problems.run { try await s.model.open("todo") } },
                 command(String(localized: "Copy Tab Link"), "link", also: "share", keyboard: true, a.link),
                 command(String(localized: "Rename Session"), "pencil", a.rename),
             ]
