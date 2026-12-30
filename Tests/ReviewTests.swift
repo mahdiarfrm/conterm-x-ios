@@ -1,6 +1,6 @@
 import Foundation
 
-/// What is said about changes, and what blocks have to tell, on a real server.
+/// What is said about changes, and what blocks have to tell and to show, on a real server.
 @MainActor func review() async throws {
     remarks()
     guard let near = env["CX_TEST_PORT"] else { return }
@@ -77,6 +77,20 @@ import Foundation
     try await m.call(mark!.call, of: t)
     check(try await m.view(of: t).rows?.first?.group == "Done", "to do: ticked off")
     try await m.close(pane: t)
+
+    // MARK: Checks
+    let k = try await m.open("checks", beside: pane) ?? ""
+    v = try await m.view(of: k)
+    guard let line = v.field else { return check(false, "checks: a field") }
+    try await m.call(.init(line.call.method, line.call.filled(line.into, "sleep 1; echo 'a.txt:2:1: error: it is not two'; exit 1")), of: k)
+    for _ in 0..<40 where v.rows?.first?.icon != "testing" { try await Task.sleep(for: .milliseconds(50)); v = try await m.view(of: k) }
+    check(v.rows?.first?.icon == "testing" && v.rows?.first?.first?.title == "Stop" && v.actions?.first?.title == "Stop", "checks: one runs", "\(v)")
+    for _ in 0..<80 where v.rows?.first?.group != "Failing" { try await Task.sleep(for: .milliseconds(100)); v = try await m.view(of: k) }
+    check(v.rows?.first?.title == "it is not two" && v.rows?.first?.detail == "a.txt:2" && v.rows?.last?.group == "Commands", "checks: what fails", "\(v)")
+    let why = try await m.look(at: k, row: v.rows?.first?.id ?? "").view.changes
+    let place = Changes(why?.text ?? "")
+    check(why?.notes?.first?.icon == "warning" && why?.call == nil && why.map { place.places(of: $0.notes ?? []) }?.first.map { place.lines[$0.key].text } == "2", "checks: below its line", "\(String(describing: why))")
+    try await m.close(pane: k)
 }
 
 @MainActor private func remarks() {
