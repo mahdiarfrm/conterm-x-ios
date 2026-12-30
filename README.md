@@ -43,6 +43,9 @@ from source. Requires iOS or iPadOS 26 or later.
   down, touch the circle when it is done, answer what an agent asks, and give the
   list to one with **Give to Claude**. A question is also a notification while the
   app is open or was a moment ago.
+- **Checks.** The commands that show whether what is in a folder works. They run when
+  an agent ends its turn, and what fails is listed; touch it to see the reason below
+  its line, and **Give to Claude** hands it back. A failure is a notification as well.
 - **Panes of other machines.** A session can have panes that run on another
   machine than the rest of it. They are reached there directly, and one on a
   machine that isn't added yet offers to add it.
