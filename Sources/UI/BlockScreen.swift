@@ -330,13 +330,14 @@ struct BlockScreen: View {
     }
 }
 
-/// The picture of a row. An agent at work moves.
+/// The picture of a row. An agent at work moves, and so does what runs, in another way.
 private struct RowMark: View {
     let icon: String?
     @ScaledMetric(relativeTo: .body) private var half: CGFloat = 6
     var body: some View {
         Group {
             if icon == "working" { DotSphere(size: 18) }
+            else if icon == "testing" { DotMotion(.check, size: 18) }
             else if let s = BlockView.symbol(icon) { Image(systemName: s).font(.body).contentTransition(.symbolEffect(.replace)) }
         }
         .foregroundStyle(Color.detail).frame(width: Grid.icon)

@@ -164,7 +164,7 @@ private struct NoteCard: View {
     let press: (BlockView.Action) -> Void
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "bubble").font(.footnote).foregroundStyle(Color.detail)
+            Image(systemName: BlockView.symbol(note.icon) ?? "bubble").font(.footnote).foregroundStyle(Color.detail)
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.text).font(.subheadline).foregroundStyle(Color.text).textSelection(.enabled)
                 let about = [isElsewhere ? note.line.map { String(localized: "Line \($0)") } : nil, note.detail].compactMap(\.self)

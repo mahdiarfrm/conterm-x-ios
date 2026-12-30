@@ -127,16 +127,17 @@ struct SessionPanel: View {
         let none = model.pane == nil, isBlock = isBlock
         wide("Review Changes", "arrow.triangle.branch", 0) { actions.open("review") }.disabled(none)
         wide("To Do", "checkmark.rectangle.stack", 1) { actions.open("todo") }.disabled(none)
+        wide("Checks", "checkmark.seal", 2) { actions.open("checks") }.disabled(none)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)
-        wide("Split Right", "rectangle.split.2x1", 2, actions.right).disabled(none)
-        wide("Split Down", "rectangle.split.1x2", 3, actions.down).disabled(none)
+        wide("Split Right", "rectangle.split.2x1", 3, actions.right).disabled(none)
+        wide("Split Down", "rectangle.split.1x2", 4, actions.down).disabled(none)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)
-        wide("Send File", "doc", 4, actions.files).disabled(isSending || none || isBlock)
-        if let transfers = actions.transfers { wide("Transfers", "arrow.up.arrow.down", 5, transfers) }
-        wide("Copy Tab Link", "link", 6, actions.link).disabled(none)
+        wide("Send File", "doc", 5, actions.files).disabled(isSending || none || isBlock)
+        if let transfers = actions.transfers { wide("Transfers", "arrow.up.arrow.down", 6, transfers) }
+        wide("Copy Tab Link", "link", 7, actions.link).disabled(none)
         if let p = model.pane {
             GroupMenu(pane: p, group: model.tab?.group, session: model.ref.session, machine: machine, editor: editor)
-                .labelStyle(WideLabel()).buttonStyle(Pressed()).modifier(Following(order: 7))
+                .labelStyle(WideLabel()).buttonStyle(Pressed()).modifier(Following(order: 8))
         }
         wide("Rename Session", "pencil", 8, actions.rename)
         Divider().padding(.horizontal, 12).padding(.vertical, 4)

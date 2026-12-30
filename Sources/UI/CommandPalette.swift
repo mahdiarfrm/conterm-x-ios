@@ -289,6 +289,7 @@ struct PaletteLayer: View {
                 command(String(localized: "Show Files Beside"), "folder", also: "folder block browse") { problems.run { try await s.model.open("files") } },
                 command(String(localized: "Review Changes"), "arrow.triangle.branch", also: "git diff comment agent") { problems.run { try await s.model.open("review") } },
                 command(String(localized: "To Do"), "checkmark.rectangle.stack", also: "list tasks agent next") { problems.run { try await s.model.open("todo") } },
+                command(String(localized: "Checks"), "checkmark.seal", also: "tests build run fails agent") { problems.run { try await s.model.open("checks") } },
                 command(String(localized: "Copy Tab Link"), "link", also: "share", keyboard: true, a.link),
                 command(String(localized: "Rename Session"), "pencil", a.rename),
             ]
