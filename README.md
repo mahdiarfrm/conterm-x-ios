@@ -34,6 +34,15 @@ from source. Requires iOS or iPadOS 26 or later.
   once, which are then selected on the Mac too. **Show Files Beside** in the
   palette opens one. A block can also show images, meters, fields and web pages,
   those of a server on its own machine included.
+- **Review.** **Review Changes** in the menu of a session, or in the palette, shows
+  what an agent changed in a git repository. Touch a file to read its changes, a
+  line to write a comment below it, and **Seen** to go on to the next file. The
+  button at the bottom of the list sends all comments to the agent, each with its
+  file and line.
+- **To Do.** The list of a folder, which its agents work through: write something
+  down, touch the circle when it is done, answer what an agent asks, and give the
+  list to one with **Give to Claude**. A question is also a notification while the
+  app is open or was a moment ago.
 - **Panes of other machines.** A session can have panes that run on another
   machine than the rest of it. They are reached there directly, and one on a
   machine that isn't added yet offers to add it.
