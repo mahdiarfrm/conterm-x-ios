@@ -66,9 +66,15 @@ let env = ProcessInfo.processInfo.environment
     await until("\(way): closed, it is gone") { m.blocks[b] == nil && m.sessions.first { $0.id == session }?.panes == [pane] }
 }
 
-func layout() {
+@MainActor func layout() {
     let json = #"{"frame":"","selectedIndex":0,"tabs":[{"title":"one","customTitle":true,"indexLabel":"1","tree":{"kind":"split","axis":"horizontal","fraction":0.3,"first":{"kind":"leaf","paneID":"A"},"second":{"kind":"split","axis":"vertical","fraction":0.5,"first":{"kind":"leaf","paneID":"B"},"second":{"kind":"leaf","paneID":"C"}}}},{"title":"two","customTitle":false,"indexLabel":"2","tree":{"kind":"leaf","paneID":"D"}}]}"#
     var s = Cx.SessionInfo(id: "S", label: nil, title: "t", cwd: nil, tabs: 2, panes: ["A", "B", "C", "D", "E", "F"], open: true, layout: Data(json.utf8))
+    s.number = 2
+    let whole = Fleet.Part(item: .init(machine: UUID(), session: s), group: nil, tabs: [], isWhole: true, state: .idle)
+    var few = whole
+    few.isWhole = false
+    check(Said(item: whole.item, model: nil, showsMachine: false).number == 2 && Said(item: whole.item, model: nil, showsMachine: false, part: whole).number == 2
+        && Said(item: whole.item, model: nil, showsMachine: false, part: few).number == nil, "a session has its number, a part of it none")
     var t = SessionLayout.tabs(s, live: ["A", "B", "C", "D"])
     check(t.map(\.tree.panes) == [["A", "B", "C"], ["D"]] && t[0].named && !t[1].named, "reads the Mac's layout")
     t = SessionLayout.tabs(s, live: ["A", "C"])

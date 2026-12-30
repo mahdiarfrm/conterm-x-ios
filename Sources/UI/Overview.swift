@@ -14,8 +14,9 @@ struct Overview: View {
         var id: String
         /// Over the first part of its kind.
         var heading: String?
-        /// The session's name, and its machine.
+        /// The session's name, its number and its machine.
         var title: String?
+        var number: Int?
         var note: String?
         /// The group that begins here, and a pane of each tab in it.
         var group: SessionTab.Group?
@@ -59,6 +60,7 @@ struct Overview: View {
                     if let h = p.heading { Text(h).font(.title3.weight(.semibold)).foregroundStyle(Color.text).lineLimit(1).padding(.top, 20).accessibilityAddTraits(.isHeader) }
                     if let t = p.title {
                         HStack(spacing: 6) {
+                            if let n = p.number { SessionNumber(number: n) }
                             Text(t).foregroundStyle(Color.text)
                             if let n = p.note { Text(n).foregroundStyle(Color.detail) }
                         }
@@ -101,6 +103,7 @@ struct Overview: View {
                 guard !its.isEmpty else { continue }
                 if first { its[0].heading = g.name }
                 its[0].title = m.name(of: i.session)
+                its[0].number = i.session.number
                 its[0].note = fleet.machines.count > 1 ? m.machine.name : nil
                 all += its
                 first = false

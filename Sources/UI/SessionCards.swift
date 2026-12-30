@@ -22,6 +22,9 @@ struct Said {
         }
         return Program.name(of: item.session, panes)
     }
+    /// The one it has on its machine, on the Mac too. A few of its terminals
+    /// aren't the session.
+    var number: Int? { part?.isWhole == false ? nil : item.session.number }
     private var agent: Cx.Agent? {
         guard let part, !part.isWhole else { return item.session.agent }
         return panes.compactMap(\.agent).min { Fleet.Group($0).rawValue < Fleet.Group($1).rawValue }
@@ -70,6 +73,19 @@ private struct Age: View {
     }
 }
 
+/// Tells sessions apart that go by the same name.
+struct SessionNumber: View {
+    let number: Int
+    @ScaledMetric(relativeTo: .footnote) private var side = 18
+
+    var body: some View {
+        Text(verbatim: "\(number)").font(.system(.caption, design: .rounded, weight: .bold)).monospacedDigit().foregroundStyle(Color.text)
+            .padding(.horizontal, 5).frame(minWidth: side, minHeight: side)
+            .background(Color.text.opacity(0.14), in: .rect(cornerRadius: side * 0.3, style: .continuous))
+            .fixedSize().accessibilityLabel("Session \(number)")
+    }
+}
+
 struct SessionRow: View {
     let said: Said
     /// What moves the row; its last line changes too often for that.
@@ -80,6 +96,7 @@ struct SessionRow: View {
             PaneMark(info: said.first).foregroundStyle(Color.text)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let n = said.number { SessionNumber(number: n) }
                     Text(said.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.text).contentTransition(.opacity)
                     Spacer(minLength: 0)
                     switch said.state {

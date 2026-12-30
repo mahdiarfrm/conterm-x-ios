@@ -235,7 +235,7 @@ struct PaletteLayer: View {
                     let info = m.info(p), title = m.title(of: p, in: t)
                     let known = [name == title ? nil : name, Program.place(info, under: title), fleet.machines.count > 1 ? m.machine.name : nil].compactMap(\.self)
                     return .init(id: "pane \(p)", mark: .pane(info), title: title, detail: known.isEmpty ? nil : known.joined(separator: " · "),
-                                 state: .init(info?.agent), also: [name, m.machine.name, info?.cwd ?? "", info?.agent?.tool ?? "", t.group?.name ?? ""], keepsKeyboard: isHere) {
+                                 state: .init(info?.agent), also: [name, m.machine.name, info?.cwd ?? "", info?.agent?.tool ?? "", t.group?.name ?? "", i.session.number.map { "#\($0)" } ?? ""], keepsKeyboard: isHere) {
                         if isHere, let session { return session.show(p) }
                         m.go(to: p, in: i.session.id)
                         selected = i.ref

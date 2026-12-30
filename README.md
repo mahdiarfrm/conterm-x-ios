@@ -21,7 +21,8 @@ from source. Requires iOS or iPadOS 26 or later.
   What waits for you is marked, in its row, its group's heading and on the
   terminal itself, and comes first in its group. Switch
   machines at the top, and tap the chosen one to add or change them; a session
-  with several terminals opens at the one you tap.
+  with several terminals opens at the one you tap. Each has the number it has on
+  its machine, which the Mac app shows as well.
 - **Terminals.** One pane at a time on iPhone, with a swipe to the next; splits
   side by side on iPad. Open, split, rename and close from the pill at the top.
   On iPhone a session's terminals are also in a menu beside the keys, with a new
