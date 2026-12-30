@@ -24,7 +24,8 @@ extension BlockContract {
         methods: [
             .init("read", "Its screen and history as text", .look,
                   takes: [.init("lines", .integer, "Only the screen, and at most so many lines from its end"),
-                          .init("colors", .flag, "With `lines`: with the sequences that colour it")],
+                          .init("colors", .flag, "With `lines`: with the sequences that colour it"),
+                          .init("as_is", .flag, "Leaves a program that an app draws itself in peace; what it last drew here may be old")],
                   gives: [.init("text", .text, "What it shows", required: true)]),
             .init("wait", "Waits until something happens", .look, takes: [
                 .init("until", .text, "The prompt is back (idle, unless given), an agent stops working, the shell ends, or text appears",
@@ -33,6 +34,10 @@ extension BlockContract {
             ], gives: [.init("status", .integer, "How the command or the shell ended"), .init("agent", .text, "What the agent's phase is now")]),
             .init("send", "Types text, as the keyboard would", .act, takes: [
                 .init("text", .text, "What to type", required: true), .init("enter", .flag, "Press Return after it"),
+            ]),
+            .init("say", "Gives the agent in it a message, and sends it. Refused where that could be taken for something else: with no agent there, or one that has asked something", .act, takes: [
+                .init("text", .text, "The message", required: true),
+                .init("gently", .flag, "Refused too while something is typed there that wasn't sent, which it would become a part of"),
             ]),
             .init("keys", "Presses keys", .act, takes: [
                 .init("keys", .list, "Their names in order: enter, tab, esc, up, ctrl-c and so on", required: true),

@@ -1,8 +1,8 @@
 import QuickLook
 import SwiftUI
 
-/// A view of several parts, one below the other. A page or a file that is all
-/// there is fills the screen.
+/// A view of several parts, one below the other. A page, a file or the changes
+/// of one fill the screen where they are all there is.
 struct BlockParts: View {
     let machine: MachineModel
     let parts: [BlockView.Part], state: JSON
@@ -11,12 +11,17 @@ struct BlockParts: View {
     let result: (BlockView.Call) async throws -> JSON
     /// The list of the block draws its rows, with all that can be done there.
     let row: (BlockView.Row) -> AnyView
+    /// What is said about changes, by the row that they are of.
+    let remarks: Remarks
+    var of = ""
 
     var body: some View {
         if parts.count == 1, parts[0].kind == BlockView.Kind.page.rawValue, parts[0].height == nil {
             page(parts[0], margin: 16)
         } else if parts.count == 1, parts[0].kind == BlockView.Kind.file.rawValue, parts[0].height == nil {
             FilePart(machine: machine, part: parts[0])
+        } else if parts.count == 1, parts[0].kind == BlockView.Kind.changes.rawValue {
+            changes(parts[0], scrolls: true)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) { ForEach(Array(parts.enumerated()), id: \.offset) { _, p in part(p) } }
@@ -24,6 +29,9 @@ struct BlockParts: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+    private func changes(_ p: BlockView.Part, scrolls: Bool) -> some View {
+        ChangesPart(part: p, row: of, remarks: remarks, press: { call($0.call) }, send: { c in (try? await result(c)) != nil }, scrolls: scrolls)
     }
     private func page(_ p: BlockView.Part, margin: Int) -> some View { PagePart(machine: machine, part: p, state: state, margin: margin, result: result) }
 
@@ -46,6 +54,7 @@ struct BlockParts: View {
             case .meter: ProgressView(value: p.value ?? 0).tint(Color.text).accessibilityLabel(p.title ?? "")
             case .field: FieldPart(part: p, call: call)
             case .file: FilePart(machine: machine, part: p).frame(height: p.height ?? 480).clipShape(.rect(cornerRadius: 16, style: .continuous))
+            case .changes: changes(p, scrolls: false)
             case nil: EmptyView()
             }
         }

@@ -64,7 +64,7 @@ extension MachineModel {
 }
 
 extension BlockInfo {
-    var symbol: String { state["folder"] == nil ? "square.dashed" : "folder" }
+    var symbol: String { switch type { case "review": "arrow.triangle.branch"; case "todo": "checkmark.rectangle.stack"; default: state["folder"] == nil ? "square.dashed" : "folder" } }
     /// What it is called before it has said so itself.
     var name: String {
         state["folder"]?.text.map { $0 == "/" ? $0 : ($0 as NSString).lastPathComponent } ?? type.prefix(1).uppercased() + type.dropFirst()
