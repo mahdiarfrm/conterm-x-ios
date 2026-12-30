@@ -8,7 +8,9 @@ CX_HELPERS=${CX_HELPERS:-$PWD/../conterm-x/.build/debug}
 [[ -x $CX_HELPERS/cxd ]] || { echo "set CX_HELPERS to a folder with cx and cxd"; exit 2; }
 bash scripts/catalyst.sh test
 D=$(mktemp -d /tmp/cxi.XXXX); PIDS=(); mkdir -p $D/home/.config/conterm-x/blocks $D/a $D/b $D/c $D/ssh
-trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; sleep 0.3; [[ $D == /tmp/cxi.* ]] && rm -rf "$D"' EXIT
+# The shells go on without their server, each in a cx-hold named after its folder.
+trap 'for p in "${PIDS[@]}"; do kill $p 2>/dev/null || true; done; sleep 0.3
+[[ $D == /tmp/cxi.* ]] && { pkill -f "cx-hold $D/" || true; sleep 0.5; rm -rf "$D"; }' EXIT
 cp ../conterm-x/Resources/blocks/*.lua $D/home/.config/conterm-x/blocks/
 # Pairing needs the real thing for its other end.
 NODE=${CX_NODE:-${CX_HELPERS%/*/*}/.build-tailnet/macos-arm64/cx-tailnet}; [[ -x $NODE ]] || NODE=
