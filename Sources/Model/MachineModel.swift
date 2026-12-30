@@ -120,6 +120,7 @@ final class MachineModel: Identifiable {
                     if let d = try? JSONEncoder().encode(Cx.Request(op: .ping)) { c.send(.json, d) }
                 case let e? where e.event == .block:
                     if let id = e.block { blockChanges[id, default: 0] += 1 }
+                    if e.name == "notice" { Watcher.shared.noticed(e, on: self) }
                     // Another state may be another name in the list.
                     refresh()
                 default: refresh()

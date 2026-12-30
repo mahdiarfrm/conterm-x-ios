@@ -87,7 +87,7 @@ final class Watcher {
     private func keep() { UserDefaults.standard.set(try? JSONEncoder().encode(watch), forKey: Self.knownKey) }
 
     private func looked(at r: SessionRef) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.id(r)])
+        Task { await Self.takeBack(Self.id(r)) }
         let old = watch
         watch.saw(r)
         if watch != old { keep(); showLive() }
@@ -96,6 +96,12 @@ final class Watcher {
     // MARK: Notifications
 
     private static func id(_ r: SessionRef) -> String { r.machine.uuidString + " " + r.session }
+
+    /// All that a session has said.
+    private nonisolated static func takeBack(_ thread: String) async {
+        let c = UNUserNotificationCenter.current()
+        c.removeDeliveredNotifications(withIdentifiers: await c.deliveredNotifications().filter { $0.request.content.threadIdentifier == thread }.map(\.request.identifier))
+    }
 
     private func tell(_ n: Watch.News) {
         guard alerts, let m = fleet[n.ref.machine], let s = m.sessions.first(where: { $0.id == n.ref.session }) else { return }
@@ -108,6 +114,23 @@ final class Watcher {
         c.userInfo = ["url": LiveLink.url(machine: n.ref.machine, session: n.ref.session).absoluteString]
         // The same name: what a session says replaces what it said before.
         UNUserNotificationCenter.current().add(.init(identifier: Self.id(n.ref), content: c, trigger: nil))
+    }
+
+    /// A block has something to tell the user.
+    func noticed(_ e: Cx.Event, on m: MachineModel) {
+        guard started, alerts, let title = e.data?["title"]?.text, let session = e.session else { return }
+        let r = SessionRef(machine: m.id, session: session), of = e.data?["pane"]?.text ?? e.block ?? ""
+        guard !isActive || shown != r else { return }
+        let c = UNMutableNotificationContent()
+        c.title = title
+        if fleet.machines.count > 1 { c.subtitle = m.machine.name }
+        c.body = e.data?["text"]?.text ?? ""
+        // Only what they have to see to is heard.
+        if e.data?["asks"]?.flag == true { c.sound = .default }
+        c.threadIdentifier = Self.id(r)
+        c.userInfo = ["url": LiveLink.url(machine: m.id, session: session).absoluteString]
+        // One of several things that its session may say.
+        UNUserNotificationCenter.current().add(.init(identifier: Self.id(r) + " " + of, content: c, trigger: nil))
     }
 
     func askPermission() async {
